@@ -1,0 +1,15 @@
+# Entorno virtual
+.venv/
+
+# Archivos generados por Python
+__pycache__/
+*.pyc
+
+# Credenciales locales
+.env
+.env.*
+
+# Archivos generados por el empaquetado
+*.egg-info/
+build/
+dist/
