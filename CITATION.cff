@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use SIEI in your research, please cite this software."
+title: "SIEI: Sistema de Información Económica para la Investigación"
+type: software
+authors:
+  - family-names: "Juarez Espinosa"
+    given-names: "Nahum Caleb"
+license: BSD-3-Clause
+repository-code: "https://github.com/nahumjuarez/SIEI"
