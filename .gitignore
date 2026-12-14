@@ -13,3 +13,6 @@ __pycache__/
 *.egg-info/
 build/
 dist/
+
+# Caché de herramientas de desarrollo
+.ruff_cache/

@@ -1,0 +1,43 @@
+
+name: SIEI CI
+
+on:
+  push:
+    branches: [main, "desarrollo/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13.5"
+
+      - name: Install package
+        run: python -m pip install ".[excel,dev]"
+
+      - name: Check dependencies
+        run: python -m pip check
+
+      - name: Lint
+        run: python -m ruff check --no-cache .
+
+      - name: Check formatting
+        run: python -m ruff format --check --no-cache .
+
+      - name: Run tests
+        run: python -m unittest discover -v
