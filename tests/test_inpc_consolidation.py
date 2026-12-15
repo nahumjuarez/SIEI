@@ -2,12 +2,15 @@
 
 import csv
 import io
+import json
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import requests
+
 from siei import Almacen, inpc
-from siei.storage import Descarga
+from siei.storage import Descarga, ErrorActualizacion, ErrorFuente
 from tests.test_inpc import csv_sintetico
 
 
@@ -156,3 +159,146 @@ class DescriptorContextTests(unittest.TestCase):
             previo.metadatos["descripcion"],
         )
         self.assertEqual(antes, archivos(self.a))
+
+
+class CatalogValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.a = Almacen(self.tmp.name)
+        self.clave = "inpc:catalogo:112/1120/3/1/v1"
+        self.raw = json.dumps(
+            {"d": '<tr data-id="11201" data-arbolnivel="3" data-title="Ciudad"></tr>'}
+        ).encode()
+
+    def consultar(self, **opciones):
+        return inpc.catalogo("1120", nivel=3, expandir=True, almacen=self.a, **opciones)
+
+    def guardar(self, raw=None):
+        return self.a.obtener(
+            self.clave,
+            lambda h: Descarga(self.raw if raw is None else raw, etag="v1"),
+            validar=lambda b: None,
+        )
+
+    def test_directa_valida_e_invalida(self):
+        with patch(
+            "requests.post", return_value=Mock(status_code=200, content=self.raw, headers={})
+        ):
+            self.assertEqual(self.consultar().contenido, self.raw)
+        antes = archivos(self.a)
+        with patch(
+            "requests.post",
+            return_value=Mock(status_code=200, content=b'{"d":"error"}', headers={}),
+        ):
+            with self.assertRaises(ErrorActualizacion) as cm:
+                self.consultar(actualizar=True)
+        self.assertEqual(cm.exception.codigo, "respuesta_invalida")
+        self.assertEqual(antes, archivos(self.a))
+
+    def test_cache_y_offline_validos_sin_http_ni_cambios(self):
+        previo = self.guardar()
+        antes = archivos(self.a)
+        for offline in (False, True):
+            with (
+                self.subTest(offline=offline),
+                patch("requests.post", side_effect=AssertionError("Sin HTTP")) as post,
+            ):
+                r = self.consultar(sin_conexion=offline)
+            post.assert_not_called()
+            self.assertEqual(r.metadatos, previo.metadatos)
+            self.assertEqual(antes, archivos(self.a))
+
+    def test_cache_y_offline_revalidan_formato_y_nodo_legacy(self):
+        for raw in (b'{"d":"error"}', self.raw.replace(b"11201", b"99901")):
+            for offline in (False, True):
+                with self.subTest(raw=raw, offline=offline), tempfile.TemporaryDirectory() as t:
+                    self.a = Almacen(t)
+                    self.guardar(raw)
+                    antes = archivos(self.a)
+                    with (
+                        patch("requests.post", side_effect=AssertionError("Sin HTTP")) as post,
+                        self.assertRaises(ErrorFuente),
+                    ):
+                        self.consultar(sin_conexion=offline)
+                    post.assert_not_called()
+                    self.assertEqual(antes, archivos(self.a))
+
+    def test_304_reutiliza_identidad_y_revalida(self):
+        with patch(
+            "requests.post",
+            return_value=Mock(status_code=200, content=self.raw, headers={"ETag": "v1"}),
+        ):
+            previo = self.consultar()
+        historicos = {str(p): p.read_bytes() for p in (self.a.ruta / "historial").rglob("*.json")}
+        with (
+            patch(
+                "requests.post", return_value=Mock(status_code=304, content=b"", headers={})
+            ) as post,
+            patch("siei.providers.inpc.nodos_catalogo", wraps=inpc.nodos_catalogo) as validar,
+        ):
+            r = self.consultar(actualizar=True)
+        self.assertEqual(post.call_args.kwargs["headers"], {"If-None-Match": "v1"})
+        validar.assert_called_once_with(self.raw)
+        self.assertEqual(r.estado, "sin_cambios")
+        self.assertEqual(r.contenido, previo.contenido)
+        for campo in ("clave", "sha256", "version", "version_estadistica", "adquirido"):
+            self.assertEqual(r.metadatos[campo], previo.metadatos[campo])
+        self.assertEqual(
+            historicos,
+            {str(p): p.read_bytes() for p in (self.a.ruta / "historial").rglob("*.json")},
+        )
+
+    def test_304_sin_previo_se_rechaza(self):
+        with (
+            patch("requests.post", return_value=Mock(status_code=304, content=b"", headers={})),
+            self.assertRaises(ErrorActualizacion),
+        ):
+            self.consultar()
+        with self.assertRaises(FileNotFoundError):
+            self.a.local(self.clave)
+
+    def test_304_con_cuerpo_preserva_recurso_y_cache(self):
+        self.guardar()
+        antes = archivos(self.a)
+        with (
+            patch(
+                "requests.post",
+                return_value=Mock(status_code=304, content=b"inesperado", headers={}),
+            ),
+            self.assertRaises(ErrorActualizacion),
+        ):
+            self.consultar(actualizar=True)
+        self.assertEqual(antes, archivos(self.a))
+
+    def test_304_no_aprueba_contenido_legacy_invalido(self):
+        previo = self.guardar(b'{"d":"error"}')
+        with (
+            patch("requests.post", return_value=Mock(status_code=304, content=b"", headers={})),
+            self.assertRaises(ErrorFuente),
+        ):
+            self.consultar(actualizar=True)
+        self.assertEqual(self.a.local(self.clave).contenido, previo.contenido)
+        self.assertEqual(self.a.local(self.clave).metadatos["version"], previo.metadatos["version"])
+
+    def test_errores_tipificados_siguen_siendo_seguros(self):
+        self.assertTrue(issubclass(ErrorFuente, RuntimeError))
+        self.assertTrue(issubclass(ErrorActualizacion, RuntimeError))
+        for respuesta, codigo, http in (
+            (Mock(status_code=429), "http", 429),
+            (requests.ConnectionError("SECRETO_SINTETICO"), "conexion", None),
+        ):
+            kw = (
+                {"side_effect": respuesta}
+                if isinstance(respuesta, Exception)
+                else {"return_value": respuesta}
+            )
+            with (
+                self.subTest(codigo=codigo),
+                patch("requests.post", **kw),
+                self.assertRaises(ErrorActualizacion) as cm,
+            ):
+                self.consultar()
+            self.assertEqual(cm.exception.codigo, codigo)
+            self.assertEqual(cm.exception.http, http)
+            self.assertNotIn("SECRETO_SINTETICO", str(cm.exception))

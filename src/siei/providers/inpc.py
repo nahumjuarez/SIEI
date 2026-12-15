@@ -448,7 +448,7 @@ def catalogo(nodo, *, nivel, expandir=False, almacen=None, **opciones):
             )
         except requests.RequestException:
             raise ErrorFuente("conexion") from None
-        if r.status_code != 200:
+        if r.status_code not in (200, 304):
             raise ErrorFuente("http", http=r.status_code)
         return Descarga(
             r.content, r.status_code, r.headers.get("ETag"), r.headers.get("Last-Modified")
@@ -460,9 +460,11 @@ def catalogo(nodo, *, nivel, expandir=False, almacen=None, **opciones):
             raise ErrorFuente("respuesta_invalida")
 
     clave_catalogo = f"inpc:catalogo:112/{nodo}/{nivel}/{int(expandir)}/v1"
-    return (almacen or Almacen()).obtener(
+    recurso = (almacen or Almacen()).obtener(
         clave_catalogo, adquirir, validar=comprobar, fuente=ARBOL, **opciones
     )
+    comprobar(recurso.contenido)
+    return recurso
 
 
 def clave_lote(series, inicio, fin):
