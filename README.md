@@ -162,7 +162,8 @@ $env:SIEI_ARCHIVOS = Join-Path $HOME "datos\inegi"
 .\.venv\Scripts\python.exe -m unittest discover -v
 ```
 
-Las dos pruebas archivadas se omiten explícitamente sin esa variable. Los demás casos son sintéticos y locales; no consumen APIs reales. Las pruebas de instalación convencional y las comprobaciones autenticadas se realizan por separado. Las capacidades y límites reales de cada proveedor deben revisarse antes de utilizarlo en resultados publicados.
+Las dos pruebas INEGI archivadas se omiten explícitamente sin esa variable; el
+ensayo INPC adicional se habilita con SIEI_INPC_PILOTO, como se explica abajo. Los demás casos son sintéticos y locales; no consumen APIs reales. Las pruebas de instalación convencional y las comprobaciones autenticadas se realizan por separado. Las capacidades y límites reales de cada proveedor deben revisarse antes de utilizarlo en resultados publicados.
 
 ## Índices históricos INPC por ciudad y genérico (ampliación local)
 
@@ -170,8 +171,8 @@ Las dos pruebas archivadas se omiten explícitamente sin esa variable. Los demá
 [INEGI, estructura112](https://www.inegi.org.mx/app/indicesdeprecios/Estructura.aspx?idEstructura=112),
 rama **mensual, base segunda quincena de diciembre2010**. Se comprobó con tortilla
 de maíz y huevo en Puebla e Iguala. Son índices de precios ciudad–genérico, no
-precios promedio monetarios ni sustitutos nacionales. Este cambio aún no está
-publicado mediante un commit o una nueva versión del paquete.
+precios promedio monetarios ni sustitutos nacionales. Este desarrollo está consolidado en commits locales; la candidata 0.2.0 aún no
+está publicada ni cuenta con un artefacto nuevo verificado.
 
 ```python
 from siei import Almacen, inpc
@@ -185,8 +186,8 @@ recurso = inpc.obtener(
     fin=2012,  # Años completos, como admite el formulario oficial
     almacen=almacen,
 )
-datos = inpc.a_dataframe(recurso.contenido)
-metadata = inpc.metadatos(recurso.contenido)
+datos = inpc.a_dataframe(recurso.contenido, generico="Tortilla de maíz")
+metadata = inpc.metadatos(recurso.contenido, generico="Tortilla de maíz")
 almacen.snapshot("piloto_inpc_nuevo", [recurso])
 exacto = almacen.historico("piloto_inpc_nuevo", inpc.clave("252758", 2001, 2012))
 ```
@@ -310,3 +311,34 @@ En nombres con comas, pase el genérico completo observado en catálogo a
 Se verifica el sufijo literal completo del título oficial; separar el título solo
 por su última coma truncaría esos nombres. El título y la ruta originales se
 conservan íntegros para verificar su contexto de clasificación.
+
+
+## Consolidación 0.2.0 y documentación de desarrollo
+
+Sin contexto, `inpc.metadatos` y `inpc.a_dataframe` conservan título/ruta y devuelven
+`generico=None`, `generico_verificado=False`. No se infiere un nombre separando comas,
+incluso cuando el último segmento parece un nombre simple. Pase `generico=nombre`
+completo previamente verificado para contrastarlo con el título. Esto cambia el valor
+inferido de versiones anteriores de forma intencional para evitar información engañosa.
+
+`inpc.describir(bytes, genericos={"123": "Nombre completo"})` admite un mapa completo
+por ID. `obtener` y `obtener_lote` propagan las identidades ya validadas; las nuevas
+adquisiciones usan descriptores `inpc.csv.decimal.v2` o `inpc.csv.lote.decimal.v2`.
+Los recursos existentes conservan sus descriptores anteriores, también offline:
+no hay migración ni regeneración automática. Para reinterpretarlos se requerirá un
+trabajo independiente que preserve las referencias históricas.
+
+`inpc.catalogo` revalida contenido adquirido, de caché y offline. Su transporte
+admite 200/304 bajo el contrato del almacén; el 304 se ha comprobado mediante
+simulación, sin afirmar que se observó en el servicio real. Un rechazo no repara
+el recurso automáticamente ni activa red durante offline.
+
+- [Contribuir y verificar](CONTRIBUTING.md).
+- [Instrucciones operativas para agentes](AGENTS.md).
+- [Contratos arquitectónicos](docs/arquitectura.md).
+- [Programa histórico y condiciones de B0](docs/ROADMAP.md).
+- [Decisión sobre contexto INPC](docs/adr/001-contexto-inpc.md).
+
+La candidata requiere construir y verificar un wheel desde un commit exacto.
+Los resultados sobre una instalación editable y el wheel 0.1.0 anterior no acreditan
+ese artefacto. No hay B0 aprobado mientras esa comprobación esté pendiente.

@@ -19,3 +19,6 @@ dist/
 
 # Evidencia local y respuestas oficiales sin autorización de redistribución
 /output/
+
+# Libreta personal: permanece fuera del repositorio
+/libreta_apuntes.md
