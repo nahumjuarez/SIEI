@@ -20,6 +20,8 @@ En INPC los títulos mezclan clasificación y nombres que contienen comas. Sin u
 
 Los descriptores v2 reciben ese contexto en adquisiciones individuales y lotes. Caché y snapshots anteriores conservan sus descriptores v1. Una reinterpretación histórica posterior exige un trabajo independiente autorizado. Véase [ADR-001](adr/001-contexto-inpc.md).
 
-## Fronteras futuras
+## Capacidades históricas de Ronda 04
 
-IQY tendrá un parser separado del REST Banxico y del árbol HTML INPC, reutilizando el mismo almacén. El catálogo común conservará identidad por proveedor/sistema/ID y contextos múltiples, con compatibilidad INEGI. El coordinador reanudable conservará progreso operativo separado de los snapshots y reanudará entre recursos completos. Estos módulos no están implementados en CON-001.
+IQY tiene parser separado del REST Banxico y del árbol INPC, reutilizando el mismo almacén. El catálogo común preserva identidad proveedor/sistema/ID y contextos, sobre el buscador actual. El coordinador es secuencial: progreso operativo y checkpoints no sustituyen el snapshot científico.
+
+Los contratos, evidencia y límites están en [contratos históricos](contratos-historicos.md), la decisión de checkpoints en [ADR-002](adr/002-checkpoints-operativos.md), y las relaciones pendientes en [HIST-006](HIST-006.md). No se han implementado empalmes automáticos ni un registro de proveedores en línea.

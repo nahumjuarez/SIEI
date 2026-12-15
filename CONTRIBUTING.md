@@ -41,10 +41,30 @@ Los snapshots y las referencias históricas se preservan. Una reinterpretación 
 
 ## Versionado y artefactos
 
-La candidata local es 0.2.0. La instalación editable puede seguir declarando una versión anterior hasta reinstalar; comprobar `importlib.metadata.version("siei")`, `siei.__file__` y el commit por separado. No reinstalar automáticamente.
+La versión declarada sigue siendo 0.2.0; el artefacto B0 fue validado en Ronda 03. La instalación editable puede seguir declarando una versión anterior hasta reinstalar; comprobar `importlib.metadata.version("siei")`, `siei.__file__` y el commit por separado. No reinstalar automáticamente.
 
 Construir desde un commit exacto y un árbol limpio, con backend disponible y autorizado. `pyproject.toml` exige setuptools>=77; si falta, detener esa fase e informar el requisito. No usar aislamiento que descargue herramientas automáticamente cuando las instalaciones no están autorizadas.
 
 Verificar hash y contenido del wheel, instalarlo sin edición en un entorno independiente autorizado y comprobar importación desde site-packages y pruebas sobre ese artefacto. Un wheel anterior no acredita el código actual. Reproducibilidad del código, de los datos y de los bytes del wheel son garantías diferentes.
 
-B0 requiere todas las verificaciones del roadmap, incluido el artefacto. Push, merge a main, tags y releases requieren autorización expresa; la CI existente no los autoriza por sí misma.
+Una referencia común aprobada requiere todas las verificaciones del roadmap, incluido el artefacto; B0 ya las completó. Push, merge a main, tags y releases requieren autorización expresa; la CI existente no los autoriza por sí misma.
+
+
+## Pruebas históricas y worktrees
+
+Los worktrees de Ronda04 usan entornos propios y dependencias declaradas. Comprobar
+`siei.__file__`: al probar fuentes debe apuntar al src de ese worktree, sin reutilizar
+la instalación editable antigua. La validación de un wheel exige una instalación
+no editable independiente, como se describe arriba.
+
+Además de las variables archivadas anteriores, `SIEI_IQY_ARCHIVOS` apunta a una
+carpeta externa con `http/` y `SIEI_BANXICO_DIRECTORIO` al HTML autorizado. Ambas son
+optativas; sin materiales externos la suite ordinaria debe funcionar y marcar esas
+pruebas como omitidas. No copiar fixtures privados a Git. Para controles protegidos,
+usar copias temporales, bloquear red/credenciales y escrituras compartidas también
+en subprocesos, y guardar coverage fuera del árbol.
+
+Registrar los hallazgos de pip-audit con la versión efectiva y distinguir herramientas
+(instalador, linter, auditor) de dependencias runtime. No usar --fix ni actualizar el
+entorno de desarrollo compartido sin autorización. Un resultado funcional verde no
+oculta avisos de seguridad o límites de plataforma pendientes.

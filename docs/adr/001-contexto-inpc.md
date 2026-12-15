@@ -1,6 +1,6 @@
 # ADR-001: contexto explícito y descriptor INPC v2
 
-Estado: implementada; revisión de CON-001 y artefacto pendientes.
+Estado: aceptada. CON-001 y artefacto aprobados en B0; no se reinterpretan históricos.
 
 ## Contexto
 

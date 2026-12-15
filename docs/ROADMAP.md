@@ -1,32 +1,29 @@
 # Programa histórico de SIEI
 
-Estado de Ronda 02. La investigación de fuentes no implica cobertura histórica exhaustiva ni autorización para adquirir o publicar datos.
+Estado de Ronda 04, implementación local para revisión. La versión declarada sigue siendo 0.2.0; el wheel B0 no representa automáticamente los cambios nuevos.
 
-| ID | Estado | Criterio de cierre / dependencia |
+| ID | Estado | Criterio / límite |
 |---|---|---|
-| HIST-000 | Concluida | Auditoría y diagnóstico aceptados. |
-| CON-001 | Implementación local; revisión y artefacto pendientes | R-001 a R-004, regresiones, documentación, originales preservados y artefacto verificado. |
-| HIST-001 | Concluida para alcance IQY inicial | Cinco originales, 624 pares y errores caracterizados; no acredita multiserie u otras frecuencias. |
-| HIST-002 | Preparación de contrato concluida; implementación pendiente | Desde B0: adaptador IQY de una serie mensual, evidencia existente, cobertura explícita y offline. |
-| HIST-003 | Pendiente | Validar HIST-002 contra originales y canal alternativo; no confundir pruebas sintéticas con evidencia empírica. |
-| HIST-004 | Contrato preparado; implementación pendiente | HIST-004.1 concluida como investigación inicial; desde B0, normalizadores y catálogo común sobre el buscador actual. |
-| HIST-005 | Diseño preparado; implementación pendiente | Desde B0: coordinador secuencial probado con simulaciones; depende de contratos de adaptadores, no necesariamente del catálogo completo. |
-| HIST-006 | Pendiente | Relaciones y linaje con evidencia, cardinalidad e incertidumbre; sin equivalencias automáticas. Usa resultados de HIST-003/HIST-004. |
-| HIST-007 | Pendiente | Consolidación y publicación controlada de fases históricas, artefactos y revisión; publicar requiere autorización separada. |
+| HIST-000 | Concluida | Auditoría aceptada. |
+| CON-001 | Concluida | Cierre técnico y B0 aprobados por el responsable. |
+| HIST-001 | Concluida para IQY inicial | Cinco originales y errores caracterizados; no acredita formatos no observados. |
+| HIST-002 | Implementado; integración local | Una serie mensual, cobertura explícita, descriptor y caché/offline. Sin consultas nuevas. |
+| HIST-003 | Validado con originales archivados | 624 pares exactos; snapshot temporal y offline. No es nueva adquisición en línea. |
+| HIST-004 | Implementado; alcance acotado | Cuatro normalizadores y buscador existente; CP103: 421 IDs. No exhaustividad histórica. |
+| HIST-005 | Implementado y probado secuencialmente en Windows | Proveedores simulados, checkpoints y progreso. Recuperación final sin recibo requiere revisión. |
+| HIST-006 | Diseño preparado | [Relaciones y linaje](HIST-006.md); implementación pospuesta hasta revisar esquema de identidad. |
+| HIST-007 | Pendiente | Revisar interfaces, fallos residuales, cobertura defensiva/POSIX y entorno de herramientas; evaluar 0.3.0 y validar un artefacto nuevo antes de publicar. |
 
-## Referencia común B0
+## B0 y ramas
 
-No aprobada mientras falte construir y verificar el artefacto. Requiere commit exacto, árbol limpio, R-001 a R-004 resueltos, suite completa y archivadas, calidad, snapshots preservados, documentación revisada y wheel instalado/probado en entorno independiente.
+B0 aprobado: `860e58955eb92698f77feff718dda198ddd38f07`. Su wheel 0.2.0 fue validado en Ronda 03; las ramas B0 y main permanecen intactas.
 
-Después de aprobar B0 se proponen ramas y worktrees independientes para HIST-002, HIST-004 e HIST-005. Cada árbol tendrá entorno propio y almacenes temporales; un único responsable coordinará cambios de contratos compartidos. No se han creado esos worktrees.
+Ramas locales desde B0: `desarrollo/hist-002-iqy`, `desarrollo/hist-004-catalogo`, `desarrollo/hist-005-adquisicion`. Integración secuencial en `integracion/ronda-04-historicos`, en worktree externo independiente, tras controles individuales. No se integra hacia main ni se publica.
 
-## Preparación paralela
+## Dependencias y próximos cierres
 
-HIST-002: separar intervalo solicitado, anunciado y entregado, referencia recibida y versión del servicio; usar fixtures externos existentes sin redistribuirlos. HIST-004: identidad proveedor/sistema/ID, contextos múltiples y evidencia por campo; conservar RUTA_BIE y DESCRIPCIÓN ÁREA. HIST-005: plan canónico, estados persistidos, revalidación y reintentos acotados; no presumir que todo límite es HTTP 429 ni trasladar reglas REST a IQY.
+HIST-002 y HIST-004 se desarrollaron independientemente. HIST-003 valida HIST-002. HIST-005 acepta callbacks con contratos explícitos y no necesita un catálogo completo para planes con IDs conocidos; su adopción en línea requiere revisar contratos y autorización de adquisiciones. HIST-006 depende de revisar identidad/metadata de HIST-004 y evidencia de HIST-003.
 
-## Actividades independientes pendientes
+HIST-007 deberá fijar referencia limpia de integración, revisar la API y límites, comprobar el entorno de herramientas con pip-audit y corregir avisos aplicables mediante cambios autorizados, validar artefacto instalado y decidir versión candidata. La publicación requerirá autorización separada.
 
-- Reinterpretación de descriptores históricos INPC: diseñar derivados nuevos con procedencia, sin modificar las referencias anteriores.
-- Acordar recuperación pública de una referencia exacta para el coordinador; evitar dependencia de métodos privados del almacén.
-- Definir política explícita de cobertura parcial IQY antes de integrar HIST-002.
-- Autorizar herramientas de construcción faltantes y verificación del wheel antes de proponer B0 aprobado.
+La reinterpretación de descriptores INPC antiguos sigue siendo un trabajo independiente: no se han migrado índices, originales ni snapshots. La investigación de catálogos no certifica el universo histórico de las fuentes.

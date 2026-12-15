@@ -171,8 +171,8 @@ ensayo INPC adicional se habilita con SIEI_INPC_PILOTO, como se explica abajo. L
 [INEGI, estructura112](https://www.inegi.org.mx/app/indicesdeprecios/Estructura.aspx?idEstructura=112),
 rama **mensual, base segunda quincena de diciembre2010**. Se comprobó con tortilla
 de maíz y huevo en Puebla e Iguala. Son índices de precios ciudad–genérico, no
-precios promedio monetarios ni sustitutos nacionales. Este desarrollo está consolidado en commits locales; la candidata 0.2.0 aún no
-está publicada ni cuenta con un artefacto nuevo verificado.
+precios promedio monetarios ni sustitutos nacionales. B0/CON-001 dispone de un wheel local verificado de la versión 0.2.0, sin publicación remota.
+Los cambios históricos posteriores requieren una validación de artefacto propia.
 
 ```python
 from siei import Almacen, inpc
@@ -339,6 +339,37 @@ el recurso automáticamente ni activa red durante offline.
 - [Programa histórico y condiciones de B0](docs/ROADMAP.md).
 - [Decisión sobre contexto INPC](docs/adr/001-contexto-inpc.md).
 
-La candidata requiere construir y verificar un wheel desde un commit exacto.
-Los resultados sobre una instalación editable y el wheel 0.1.0 anterior no acreditan
-ese artefacto. No hay B0 aprobado mientras esa comprobación esté pendiente.
+B0 fue aprobado tras construir y verificar su wheel desde el commit exacto.
+Los resultados de la instalación editable o del wheel 0.1.0 anterior no acreditan
+otros artefactos. Las ramas históricas posteriores se validarán por separado en HIST-007.
+
+
+## Capacidades históricas en desarrollo (Ronda04)
+
+B0/CON-001 fue aprobado en el commit `860e589`. Las capacidades siguientes se
+implementan en ramas locales posteriores: no forman parte del wheel B0 ya validado
+ni constituyen una publicación nueva. La versión no se cambia en esta ronda.
+
+- `from siei import banxico_iqy`: parser mensual IQY, `validar`, `metadatos`,
+  `a_dataframe`, `describir` y adquisición explícita sobre el almacén existente.
+  `completo=True` exige cobertura solicitada; `False` admite la intersección publicada.
+  `version=2` del servicio se mantiene separado de la referencia estadística recibida.
+- `catalog_sources.normalizar_recurso` y `construir_catalogo_historico` conservan
+  procedencia, evidencia y contextos de varias fuentes; `buscar` sigue siendo el
+  buscador único. Sus nuevos filtros `intervalo` y `modo_temporal` consultan cobertura
+  anunciada, sin cambiar el filtro `periodo` anterior.
+- `acquisition.crear_plan` y `acquisition.ejecutar`: coordinación secuencial mediante
+  callbacks, con manifiesto de progreso y checkpoints exactos. No hay descargas
+  concurrentes ni reintentos universales para HTTP400/429. Un trabajo incompleto
+  no produce silenciosamente un snapshot completo.
+
+Las pruebas ordinarias son sintéticas y no requieren los originales privados.
+`SIEI_IQY_ARCHIVOS` habilita el contraste IQY archivado y
+`SIEI_BANXICO_DIRECTORIO` la muestra CP103. La evidencia acredita 624 pares IQY
+archivados y 421 IDs de ese directorio, sin afirmar exhaustividad histórica.
+
+Véanse [contratos y límites](docs/contratos-historicos.md),
+[checkpoints operativos](docs/adr/002-checkpoints-operativos.md),
+[diseño de relaciones](docs/HIST-006.md) y [estado del programa](docs/ROADMAP.md).
+Toda adquisición real o uso del almacén compartido requiere autorización propia;
+esta ronda utilizó únicamente respuestas existentes y almacenes temporales.
