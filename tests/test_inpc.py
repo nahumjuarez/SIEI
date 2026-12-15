@@ -68,7 +68,7 @@ class InpcTests(unittest.TestCase):
         self.assertEqual(df.valor.iloc[-1], 111)
         self.assertNotIn("valor", inpc.a_dataframe(self.raw, numerico=False))
         utf8 = b"\xef\xbb\xbf" + self.raw.decode("cp1252").encode("utf-8")
-        self.assertEqual(inpc.metadatos(utf8), m)
+        self.assertEqual(inpc.metadatos(utf8, generico=self.kw["generico"]), m)
 
     def test_parametros_formulario_y_cache(self):
         with patch("siei.providers.inpc.requests.post", return_value=self.http) as post:

@@ -172,9 +172,13 @@ def _leer(contenido, serie=None, generico=None):
     ciudad, separador, ruta = meta["Título"][len(TITULO) :].partition(", Por objeto del gasto, ")
     if not ciudad or not separador or ", " not in ruta:
         raise ErrorFuente("geografia")
-    if generico is None:
-        generico = ruta.rsplit(", ", 1)[1]
-    elif not isinstance(generico, str) or not ruta.endswith(", " + generico):
+    # Las comas separan tanto niveles como partes de nombres: no inferir el genérico.
+    if generico is not None and (
+        not isinstance(generico, str)
+        or not generico.strip()
+        or generico != generico.strip()
+        or not ruta.endswith(", " + generico)
+    ):
         raise ErrorFuente("generico")
     cobertura = re.fullmatch(
         r"([A-Za-z]{3} [0-9]{4})-([A-Za-z]{3} [0-9]{4})", meta["Periodo disponible"]
@@ -184,6 +188,7 @@ def _leer(contenido, serie=None, generico=None):
     metadata = {
         "serie": sid,
         "generico": generico,
+        "generico_verificado": generico is not None,
         "ciudad": ciudad,
         "frecuencia": "Mensual",
         "unidad": meta["Unidad"],
@@ -199,7 +204,7 @@ def _leer(contenido, serie=None, generico=None):
 
 
 def metadatos(contenido, *, serie=None, generico=None):
-    """Lee metadata del CSV original, no la deduce de la petición ni de un catálogo."""
+    """Conserva título/ruta; sin nombre esperado, generico es None y no verificado."""
     return _leer(contenido, serie, generico)[0]
 
 
@@ -250,9 +255,9 @@ def _adquirir(serie, inicio, fin, headers):
     return Descarga(r.content, r.status_code, r.headers.get("ETag"), r.headers.get("Last-Modified"))
 
 
-def _describir_serie(contenido, serie=None):
+def _describir_serie(contenido, serie=None, generico=None):
     """Firma de datos/metadata; excluye solo fecha de consulta, preservada en bytes."""
-    meta, observaciones = _leer(contenido, serie)
+    meta, observaciones = _leer(contenido, serie, generico)
     metodologia = {k: v for k, v in meta.items() if k != "fecha_consulta"}
     canonico = {
         "metadatos": metodologia,
@@ -271,19 +276,32 @@ def _describir_serie(contenido, serie=None):
     ).hexdigest()
     return {
         "firma_estadistica": firma,
-        "firma_algoritmo": "inpc.csv.decimal.v1",
+        "firma_algoritmo": "inpc.csv.decimal.v2",
         "metodologia": metodologia,
     }
 
 
-def describir(contenido):
+def describir(contenido, *, genericos=None):
+    """Descriptor v2; genericos es un dict ID→nombre completo para todas las columnas.
+
+    Sin contexto conserva la incertidumbre; nunca migra manifiestos existentes.
+    """
     ids = _columnas(contenido)[1]
+    if genericos is not None and (
+        not isinstance(genericos, dict)
+        or set(genericos) != set(ids)
+        or any(
+            not isinstance(n, str) or not n.strip() or n != n.strip() for n in genericos.values()
+        )
+    ):
+        raise ValueError("Se requieren nombres completos para todos los IDs del CSV.")
+    nombres = genericos if genericos is not None else dict.fromkeys(ids)
     if len(ids) == 1:
-        return _describir_serie(contenido)
-    firmas = {sid: _describir_serie(contenido, sid) for sid in sorted(ids)}
+        return _describir_serie(contenido, ids[0], nombres[ids[0]])
+    firmas = {sid: _describir_serie(contenido, sid, nombres[sid]) for sid in sorted(ids)}
     return dict(
         firma_estadistica=hashlib.sha256(json.dumps(firmas, sort_keys=True).encode()).hexdigest(),
-        firma_algoritmo="inpc.csv.lote.decimal.v1",
+        firma_algoritmo="inpc.csv.lote.decimal.v2",
         metodologia={sid: f["metodologia"] for sid, f in firmas.items()},
     )
 
@@ -308,7 +326,7 @@ def obtener(serie, *, generico, ciudad, inicio, fin, almacen=None, **opciones):
         consulta,
         lambda h: _adquirir(serie, inicio, fin, h),
         validar=comprobar,
-        describir=describir,
+        describir=lambda b: describir(b, genericos={serie: generico}),
         fuente=EXPORTACION,
         **opciones,
     )
@@ -504,7 +522,12 @@ def obtener_lote(fichas, *, inicio, fin, almacen=None, completo=True, **opciones
         )
 
     r = (almacen or Almacen()).obtener(
-        consulta, adquirir, validar=comprobar, describir=describir, fuente=EXPORTACION, **opciones
+        consulta,
+        adquirir,
+        validar=comprobar,
+        describir=lambda b: describir(b, genericos={f["serie"]: f["generico"] for f in fichas}),
+        fuente=EXPORTACION,
+        **opciones,
     )
     comprobar(r.contenido)
     return r
