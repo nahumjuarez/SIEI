@@ -73,6 +73,11 @@ class HistoricalCatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 normalizar_recurso(r, almacen=otro, fuente="banxico_rest")
 
+    def test_normalizador_series_inegi_no_confunde_codigos_de_unidades(self):
+        raw = b'{"id":"CL_UNIT","CODE":[{"value":"001","Description":"Unidad"}]}'
+        with self.assertRaises(ValueError):
+            normalizar_inegi(raw, banco="BISE", procedencia=procedencia(raw))
+
     def test_inegi_conserva_banco_y_ceros(self):
         raw = b'{"id":"CL_INDICATOR","CODE":[{"value":"001","Description":"Producto"}]}'
         r = normalizar_inegi(raw, banco="BISE", procedencia=procedencia(raw))[0]

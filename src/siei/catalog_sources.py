@@ -122,11 +122,14 @@ def _registro(
 
 
 def normalizar_inegi(contenido, *, banco, procedencia):
-    """Catálogo CL_* INEGI; banco conserva su semántica y espacio de IDs."""
+    """Catálogo CL_INDICATOR; banco conserva su semántica y espacio de IDs."""
     p = _procedencia(contenido, procedencia)
     inegi._banco(banco)
     tabla = inegi.catalogo_a_dataframe(contenido)
-    original = json.loads(contenido)["CODE"]
+    documento = json.loads(contenido)
+    if documento["id"] != "CL_INDICATOR":
+        raise ValueError("Se requiere el catálogo de indicadores, no códigos auxiliares.")
+    original = documento["CODE"]
     return [
         _registro(
             "INEGI",
