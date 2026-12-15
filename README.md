@@ -5,7 +5,7 @@
 Biblioteca de Python para adquirir, validar, conservar y reutilizar información económica de fuentes oficiales. Centraliza el almacenamiento de datos y sus versiones sin sustituir la metodología ni el código de cada investigación.
 
 - Autor: Nahum Caleb Juarez Espinosa.
-- Versión: 0.1.0 (experimental).
+- Versión candidata: 0.2.0 (experimental; sin publicar).
 - Licencia: [BSD-3-Clause](LICENSE).
 
 El desarrollo cuenta con asistencia de IA y está sujeto a revisión humana. Las validaciones técnicas no constituyen una certificación de validez científica.
