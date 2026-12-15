@@ -135,9 +135,7 @@ def _leer(contenido):
         parser.close()
         if parser.pila:
             raise ValueError
-        candidatas = [
-            t for t in parser.tablas if any(len(f) == 2 and _texto(f[0]) == "Fecha" for f in t)
-        ]
+        candidatas = [t for t in parser.tablas if any(f and _texto(f[0]) == "Fecha" for f in t)]
         if len(candidatas) != 1:
             raise ValueError
         originales, observaciones, periodos = {}, [], set()

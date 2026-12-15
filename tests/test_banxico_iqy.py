@@ -268,3 +268,8 @@ class IqyTests(unittest.TestCase):
         ):
             with self.subTest(raw=raw[-60:]), self.assertRaises(ErrorFuente):
                 self.validar(raw)
+
+    def test_tabla_multiserie_adicional_no_se_ignora(self):
+        adicional = b"<table><tr><td>Fecha</td><td>SP1</td><td>SP2</td></tr></table>"
+        with self.assertRaises(ErrorFuente):
+            self.validar(self.raw + adicional)
