@@ -70,6 +70,8 @@ class DescriptorContextTests(unittest.TestCase):
                 self.assertEqual(d, inpc.describir(raw, genericos={"123": nombre}))
                 otra_fecha = raw.replace(b"01/01/2026", b"02/01/2026")
                 self.assertEqual(d, inpc.describir(otra_fecha, genericos={"123": nombre}))
+                otro_decimal = raw.replace(b"100.000000000000", b"100.0")
+                self.assertEqual(d, inpc.describir(otro_decimal, genericos={"123": nombre}))
                 self.assertNotEqual(
                     d["firma_estadistica"], inpc.describir(raw)["firma_estadistica"]
                 )
@@ -108,6 +110,8 @@ class DescriptorContextTests(unittest.TestCase):
             self.assertTrue(d["metodologia"][sid]["generico_verificado"])
         self.assertEqual(d, inpc.describir(raw, genericos=dict(reversed(list(nombres.items())))))
         self.assertEqual(r.contenido, raw)
+        invertidos = dict(reversed(list(nombres.items())))
+        self.assertEqual(d, inpc.describir(lote_sintetico(invertidos), genericos=nombres))
         with patch("requests.post", side_effect=AssertionError("Sin HTTP")):
             self.assertEqual(
                 inpc.obtener_lote(
