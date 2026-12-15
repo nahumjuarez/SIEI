@@ -6,7 +6,7 @@ import keyring
 import pandas as pd
 import requests
 
-from ..storage import Almacen, Descarga
+from ..storage import Almacen, Descarga, ErrorFuente
 from ..validation import numero_canonico, valor_numerico
 
 BASE_URL = "https://www.inegi.org.mx/app/api/indicadores/desarrolladores/jsonxml"
@@ -133,9 +133,9 @@ def _solicitar(ruta, headers=None):
             allow_redirects=False,
         )
     except requests.RequestException:
-        raise RuntimeError("Error de conexión con INEGI.") from None
+        raise ErrorFuente("conexion") from None
     if r.status_code not in (200, 304):
-        raise RuntimeError(f"INEGI respondió HTTP {r.status_code}.")
+        raise ErrorFuente("http", http=r.status_code)
     return Descarga(r.content, r.status_code, r.headers.get("ETag"), r.headers.get("Last-Modified"))
 
 
