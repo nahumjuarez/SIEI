@@ -274,7 +274,18 @@ def _cargar(path, plan, maximo, politica):
             completadas = [
                 t["id"] for t in plan["tareas"] if d["tareas"][t["id"]]["estado"] == "completada"
             ]
-            if snapshot["tareas"] != completadas or snapshot["parcial"] == completa:
+            seleccion = snapshot["tareas"]
+            if (
+                not isinstance(seleccion, list)
+                or not seleccion
+                or len(set(seleccion)) != len(seleccion)
+                or seleccion != [t for t in completadas if t in seleccion]
+            ):
+                raise ValueError
+            if snapshot["parcial"]:
+                if len(seleccion) == len(plan["tareas"]):
+                    raise ValueError
+            elif not completa or seleccion != completadas:
                 raise ValueError
             if (
                 not isinstance(snapshot["archivo"], str)
@@ -384,6 +395,13 @@ def _verificar_snapshot(documento, almacen):
 def _finalizar_snapshot(nombre, recursos, almacen, documento, parcial):
     registro = documento["snapshot"]
     if registro is not None and registro["nombre"] == nombre:
+        actuales = [
+            t["id"]
+            for t in documento["plan"]["tareas"]
+            if documento["tareas"][t["id"]]["estado"] == "completada"
+        ]
+        if registro["tareas"] != actuales or registro["parcial"] != parcial:
+            raise ValueError("El alcance cambió; se requiere otro nombre de snapshot.")
         _verificar_snapshot(documento, almacen)
         return registro
     try:
@@ -428,6 +446,8 @@ def ejecutar(
     max_intentos cuenta intentos iniciados, incluso interrumpidos. Cambiar el plan,
     presupuesto o versión de política exige otro manifiesto. El manifiesto no se
     comparte con snapshots científicos; checkpoints trabajo_* son operativos.
+    El primer fallo terminal o bloqueo detiene nuevas adquisiciones del trabajo,
+    también al reanudar. Se permite recuperar/revalidar recursos ya disponibles.
     Los estados fallida/bloqueada requieren revisión y no se reintentan al reanudar.
     Si se interrumpe después de crear el snapshot final pero antes de persistir su
     recibo, se rechaza su adopción automática: requiere revisión explícita.
@@ -461,11 +481,14 @@ def ejecutar(
         d = _cargar(path, plan, max_intentos, politica)
         _verificar_snapshot(d, almacen)
         recursos = []
+        detenida = any(t["estado"] in ("fallida", "bloqueada") for t in d["tareas"].values())
         for tarea in plan["tareas"]:
             estado = d["tareas"][tarea["id"]]
             if estado["estado"] in ("fallida", "bloqueada"):
                 continue
             recurso = _recuperar(plan, tarea, estado, almacen, validar)
+            if recurso is None and detenida:
+                continue
             if recurso is None:
                 while estado["intentos"] < max_intentos:
                     if estado["estado"] == "espera_reintento":
@@ -523,6 +546,8 @@ def ejecutar(
                 recursos.append(recurso)
             elif estado["estado"] == "en_curso":
                 estado.update(estado="fallida", diagnostico={"codigo": "presupuesto", "http": None})
+            if estado["estado"] in ("fallida", "bloqueada"):
+                detenida = True
             d["estado"] = (
                 "completa"
                 if all(t["estado"] == "completada" for t in d["tareas"].values())

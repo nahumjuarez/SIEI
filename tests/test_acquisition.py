@@ -434,3 +434,62 @@ class AcquisitionTests(unittest.TestCase):
             self.ejecutar()
         self.assertEqual(self.calls, ["1"])
         self.assertEqual(antes, self.progress.read_bytes())
+
+    def test_error_desconocido_detiene_adquisiciones_posteriores_y_reanudacion(self):
+        self.plan = acq.crear_plan([tarea("1"), tarea("2"), tarea("3")])
+        adquirir = Mock(side_effect=RuntimeError("fallo desconocido"))
+        r = self.ejecutar(adquirir=adquirir)
+        adquirir.assert_called_once()
+        estados = [r["tareas"][t["id"]]["estado"] for t in self.plan["tareas"]]
+        self.assertEqual(estados, ["fallida", "pendiente", "pendiente"])
+        posterior = Mock(side_effect=AssertionError("No adquirir tras fallo registrado"))
+        reanudada = self.ejecutar(adquirir=posterior)
+        posterior.assert_not_called()
+        self.assertEqual(reanudada["tareas"], r["tareas"])
+
+    def test_bloqueo_validacion_detiene_adquisiciones_posteriores_y_reanudacion(self):
+        self.plan = acq.crear_plan([tarea("1"), tarea("2"), tarea("3")])
+        r = self.ejecutar(validar=Mock(side_effect=ValueError("identidad inválida")))
+        self.assertEqual(self.calls, ["1"])
+        estados = [r["tareas"][t["id"]]["estado"] for t in self.plan["tareas"]]
+        self.assertEqual(estados, ["bloqueada", "pendiente", "pendiente"])
+        adquirir = Mock(side_effect=AssertionError("No adquirir tras bloqueo registrado"))
+        self.ejecutar(adquirir=adquirir)
+        adquirir.assert_not_called()
+
+    def test_detenida_reconcilia_recursos_disponibles_sin_adquirir_nuevos(self):
+        self.plan = acq.crear_plan([tarea("1"), tarea("2"), tarea("3")])
+        previo = self.adquirir(tarea("2"), self.a)
+        self.calls.clear()
+        adquirir = Mock(side_effect=RuntimeError("fallo desconocido"))
+        r = self.ejecutar(adquirir=adquirir, snapshot="estudio", permitir_parcial=True)
+        adquirir.assert_called_once()
+        estados = [r["tareas"][t["id"]]["estado"] for t in self.plan["tareas"]]
+        self.assertEqual(estados, ["fallida", "completada", "pendiente"])
+        self.assertEqual(r["estado"], "incompleta")
+        self.assertEqual(self.a.historico("parcial_estudio", "simulado:2").sha256, previo.sha256)
+        adquirir.reset_mock()
+        self.ejecutar(adquirir=adquirir, snapshot="estudio", permitir_parcial=True)
+        adquirir.assert_not_called()
+
+    def test_snapshot_parcial_conserva_alcance_tras_reconciliar_otro_recurso(self):
+        self.plan = acq.crear_plan([tarea("1"), tarea("2"), tarea("3")])
+        self.adquirir(tarea("2"), self.a)
+        adquirir = Mock(side_effect=RuntimeError("fallo desconocido"))
+        inicial = self.ejecutar(adquirir=adquirir, snapshot="estudio", permitir_parcial=True)
+        self.adquirir(tarea("3"), self.a)
+        adquirir.reset_mock()
+        recuperada = self.ejecutar(adquirir=adquirir)
+        adquirir.assert_not_called()
+        self.assertEqual(recuperada["snapshot"], inicial["snapshot"])
+        self.assertEqual(recuperada["estado"], "incompleta")
+        self.assertEqual(self.ejecutar(adquirir=adquirir)["snapshot"], inicial["snapshot"])
+        with self.assertRaises(ValueError):
+            self.ejecutar(adquirir=adquirir, snapshot="estudio", permitir_parcial=True)
+        nuevo = self.ejecutar(adquirir=adquirir, snapshot="ampliado", permitir_parcial=True)
+        self.assertEqual(len(nuevo["snapshot"]["tareas"]), 2)
+        with self.assertRaises(KeyError):
+            self.a.historico("parcial_estudio", "simulado:3")
+        self.assertEqual(
+            self.a.historico("parcial_ampliado", "simulado:3").metadatos["clave"], "simulado:3"
+        )
