@@ -12,10 +12,11 @@ import os
 import re
 import tempfile
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from .storage import ErrorActualizacion, ErrorFuente
+from .storage import Descarga, ErrorActualizacion, ErrorFuente
 
 _CAMPOS = {"clave", "consulta", "validacion"}
 _ESTADOS = {"pendiente", "en_curso", "completada", "espera_reintento", "bloqueada", "fallida"}
@@ -134,7 +135,9 @@ def _bloqueo(path):
 def _cargar(path, plan, maximo, politica):
     if not path.exists():
         return {
-            "formato": "siei.adquisicion.progreso.v1",
+            "formato": "siei.adquisicion.progreso.v2",
+            "ejecucion": uuid.uuid4().hex,
+            "finalizacion": None,
             "plan": plan,
             "max_intentos": maximo,
             "politica": politica,
@@ -153,18 +156,24 @@ def _cargar(path, plan, maximo, politica):
         }
     try:
         d = json.loads(path.read_bytes())
-        if not isinstance(d, dict) or set(d) != {
-            "formato",
-            "plan",
-            "max_intentos",
-            "politica",
-            "estado",
-            "tareas",
-            "snapshot",
-        }:
+        campos = {"formato", "plan", "max_intentos", "politica", "estado", "tareas", "snapshot"}
+        if not isinstance(d, dict):
+            raise ValueError
+        if d.get("formato") == "siei.adquisicion.progreso.v1" and set(d) == campos:
+            # Migración del progreso operativo, nunca de recursos o snapshots.
+            d.update(
+                formato="siei.adquisicion.progreso.v2",
+                ejecucion=uuid.uuid4().hex,
+                finalizacion=None,
+            )
+        if (
+            set(d) != campos | {"ejecucion", "finalizacion"}
+            or not isinstance(d["ejecucion"], str)
+            or not re.fullmatch(r"[a-f0-9]{32}", d["ejecucion"])
+        ):
             raise ValueError
         if (
-            d["formato"] != "siei.adquisicion.progreso.v1"
+            d["formato"] != "siei.adquisicion.progreso.v2"
             or _json(d["plan"]) != _json(plan)
             or type(d["max_intentos"]) is not int
             or d["max_intentos"] != maximo
@@ -257,14 +266,14 @@ def _cargar(path, plan, maximo, politica):
             raise ValueError
         snapshot = d["snapshot"]
         if snapshot is not None:
-            if not isinstance(snapshot, dict) or set(snapshot) != {
-                "nombre",
-                "parcial",
-                "tareas",
-                "archivo",
-                "sha256",
-            }:
+            campos_snapshot = {"nombre", "parcial", "tareas", "archivo", "sha256"}
+            if not isinstance(snapshot, dict) or set(snapshot) not in (
+                campos_snapshot,
+                campos_snapshot | {"marcador"},
+            ):
                 raise ValueError
+            if "marcador" in snapshot:
+                _validar_ref_marcador(snapshot["marcador"])
             if (
                 not isinstance(snapshot["nombre"], str)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]+", snapshot["nombre"])
@@ -298,6 +307,8 @@ def _cargar(path, plan, maximo, politica):
                 r"[a-f0-9]{64}", snapshot["sha256"]
             ):
                 raise ValueError
+        if d["finalizacion"] is not None:
+            _validar_intencion(d)
         return d
     except (ValueError, KeyError, TypeError):
         raise ValueError("Progreso inválido o incompatible; no se reemplazó.") from None
@@ -374,6 +385,173 @@ def _recuperar(plan, tarea, estado, almacen, validar):
     return recurso
 
 
+def _huella_registro(almacen, recurso):
+    return hashlib.sha256(_json(almacen.validar_recurso(recurso))).hexdigest()
+
+
+def _huellas_registros(almacen, tareas, recursos):
+    return {
+        tid: _huella_registro(almacen, recurso)
+        for tid, recurso in zip(tareas, recursos, strict=True)
+    }
+
+
+def _verificar_procedencia_final(documento, tarea, recurso, almacen):
+    intento = documento["finalizacion"]
+    if intento is not None and tarea["id"] in intento["registros"]:
+        if _huella_registro(almacen, recurso) != intento["registros"][tarea["id"]]:
+            raise ValueError("La procedencia del checkpoint no corresponde a la intención.")
+    recibo = documento["snapshot"]
+    if recibo is not None and tarea["id"] in recibo["tareas"]:
+        previo = almacen.historico(recibo["nombre"], tarea["clave"])
+        if _huella_registro(almacen, previo) != _huella_registro(almacen, recurso):
+            raise ValueError("La procedencia del checkpoint no corresponde al snapshot registrado.")
+
+
+def _validar_ref_marcador(ref):
+    if not isinstance(ref, dict) or set(ref) != {"checkpoint", "clave", "sha256", "version"}:
+        raise ValueError("Referencia técnica inválida.")
+    if not isinstance(ref["sha256"], str) or not re.fullmatch(r"[a-f0-9]{64}", ref["sha256"]):
+        raise ValueError("Huella técnica inválida.")
+    if (
+        ref["checkpoint"] != "finalizacion_" + ref["sha256"]
+        or ref["clave"] != "siei:finalizacion:" + ref["sha256"]
+    ):
+        raise ValueError("Identidad técnica incompatible.")
+    if not isinstance(ref["version"], str) or not re.fullmatch(r"[a-f0-9]{64}", ref["version"]):
+        raise ValueError("Versión técnica inválida.")
+
+
+def _payload_intencion(documento, nombre, parcial, tareas, registros):
+    return {
+        "formato": "siei.adquisicion.finalizacion.v1",
+        "ejecucion": documento["ejecucion"],
+        "plan": documento["plan"]["id"],
+        "nombre": nombre,
+        "parcial": parcial,
+        "tareas": tareas,
+        "recursos": {tid: documento["tareas"][tid]["recurso"] for tid in tareas},
+        "registros": registros,
+    }
+
+
+def _validar_intencion(documento):
+    intento = documento["finalizacion"]
+    campos = {
+        "formato",
+        "ejecucion",
+        "plan",
+        "nombre",
+        "parcial",
+        "tareas",
+        "recursos",
+        "registros",
+        "marcador",
+        "archivo",
+    }
+    if not isinstance(intento, dict) or set(intento) != campos:
+        raise ValueError("Intención inválida.")
+    if (
+        not isinstance(intento["nombre"], str)
+        or not re.fullmatch(r"[a-zA-Z0-9_-]+", intento["nombre"])
+        or type(intento["parcial"]) is not bool
+    ):
+        raise ValueError("Nombre o alcance de intención inválido.")
+    seleccion = intento["tareas"]
+    completadas = [
+        t["id"]
+        for t in documento["plan"]["tareas"]
+        if documento["tareas"][t["id"]]["estado"] == "completada"
+    ]
+    if (
+        not isinstance(seleccion, list)
+        or not seleccion
+        or len(set(seleccion)) != len(seleccion)
+        or seleccion != [tid for tid in completadas if tid in seleccion]
+    ):
+        raise ValueError("Selección de intención inválida.")
+    if intento["parcial"] != (len(seleccion) < len(documento["plan"]["tareas"])):
+        raise ValueError("Intención incompleta no puede declararse completa.")
+    registros = intento["registros"]
+    if (
+        not isinstance(registros, dict)
+        or set(registros) != set(seleccion)
+        or any(
+            not isinstance(v, str) or not re.fullmatch(r"[a-f0-9]{64}", v)
+            for v in registros.values()
+        )
+    ):
+        raise ValueError("Huellas de procedencia inválidas.")
+    esperado = _payload_intencion(
+        documento, intento["nombre"], intento["parcial"], seleccion, registros
+    )
+    if (
+        any(intento[k] != v for k, v in esperado.items())
+        or intento["archivo"] != "snapshots/" + intento["nombre"] + ".json"
+    ):
+        raise ValueError("Intención no corresponde a esta ejecución.")
+    _validar_ref_marcador(intento["marcador"])
+    if hashlib.sha256(_json(esperado)).hexdigest() != intento["marcador"]["sha256"]:
+        raise ValueError("Intención y marcador discrepantes.")
+
+
+def _marcador(almacen, payload, ref=None):
+    contenido = _json(payload)
+    sha = hashlib.sha256(contenido).hexdigest()
+    nombre, clave = "finalizacion_" + sha, "siei:finalizacion:" + sha
+    try:
+        recurso = almacen.historico(nombre, clave)
+    except FileNotFoundError as exc:
+        if ref is not None or Path(exc.filename or "").name != nombre + ".json":
+            raise
+        try:
+            recurso = almacen.local(clave, ttl=None)
+        except FileNotFoundError as local_exc:
+            if local_exc.filename:
+                raise
+            recurso = almacen.obtener(
+                clave,
+                lambda h: Descarga(contenido),
+                validar=json.loads,
+                ttl=None,
+                fuente="siei:finalizacion.v1",
+            )
+        if recurso.contenido != contenido:
+            raise ValueError("Marcador local incompatible.")
+        almacen.snapshot(nombre, [recurso])
+    almacen.validar_recurso(recurso)
+    if recurso.contenido != contenido or recurso.metadatos["clave"] != clave:
+        raise ValueError("Marcador técnico incompatible.")
+    referencia = _referencia(recurso, nombre)
+    if ref is not None and referencia != ref:
+        raise ValueError("Versión exacta del marcador discrepante.")
+    return recurso, referencia
+
+
+def _comprobar_scope(path, nombre, recursos, almacen):
+    # Lectura del formato público de snapshots, sin modificarlo ni usar caché.
+    documento = json.loads(path.read_bytes())
+    esperados = [almacen.validar_recurso(r) for r in recursos]
+    if (
+        not isinstance(documento, dict)
+        or documento.get("formato") != 2
+        or not isinstance(documento.get("recursos"), list)
+    ):
+        raise ValueError("Snapshot incompatible con la intención.")
+    actual = documento["recursos"]
+    if len(actual) != len(esperados) or sorted(_json(r) for r in actual) != sorted(
+        _json(r) for r in esperados
+    ):
+        raise ValueError("Snapshot ajeno o de alcance discrepante.")
+    for recurso in recursos:
+        previo = almacen.historico(nombre, recurso.metadatos["clave"])
+        if (
+            previo.metadatos.get("version") != recurso.metadatos.get("version")
+            or previo.sha256 != recurso.sha256
+        ):
+            raise ValueError("Versión del snapshot discrepante.")
+
+
 def _verificar_snapshot(documento, almacen):
     registro = documento["snapshot"]
     if registro is None:
@@ -384,43 +562,86 @@ def _verificar_snapshot(documento, almacen):
         or hashlib.sha256(path.read_bytes()).hexdigest() != registro["sha256"]
     ):
         raise ValueError("Snapshot registrado alterado; no se sustituyó.")
+    recursos = []
     for tarea in documento["plan"]["tareas"]:
         if tarea["id"] in registro["tareas"]:
             recurso = almacen.historico(registro["nombre"], tarea["clave"])
             esperado = documento["tareas"][tarea["id"]]["recurso"]
             if _referencia(recurso, esperado["checkpoint"]) != esperado:
                 raise ValueError("Snapshot registrado con referencia discrepante.")
+            recursos.append(recurso)
+    if "marcador" in registro:
+        registros = _huellas_registros(almacen, registro["tareas"], recursos)
+        payload = _payload_intencion(
+            documento, registro["nombre"], registro["parcial"], registro["tareas"], registros
+        )
+        marcador, _ = _marcador(almacen, payload, registro["marcador"])
+        _comprobar_scope(path, registro["nombre"], recursos + [marcador], almacen)
 
 
-def _finalizar_snapshot(nombre, recursos, almacen, documento, parcial):
+def _completar_intencion(documento, almacen, path, validar):
+    _validar_intencion(documento)
+    intento = documento["finalizacion"]
+    payload = {k: v for k, v in intento.items() if k not in ("marcador", "archivo")}
+    marcador, ref = _marcador(almacen, payload, intento["marcador"])
+    recursos = []
+    for tarea in documento["plan"]["tareas"]:
+        if tarea["id"] in intento["tareas"]:
+            esperado = intento["recursos"][tarea["id"]]
+            recurso = almacen.historico(esperado["checkpoint"], esperado["clave"])
+            _validar(tarea, recurso, almacen, validar)
+            if _referencia(recurso, esperado["checkpoint"]) != esperado:
+                raise ValueError("Recurso de intención discrepante.")
+            if _huella_registro(almacen, recurso) != intento["registros"][tarea["id"]]:
+                raise ValueError("Procedencia exacta de intención discrepante.")
+            recursos.append(recurso)
+    destino = (almacen.ruta / intento["archivo"]).resolve()
+    if not destino.is_relative_to(almacen.ruta):
+        raise ValueError("Destino fuera del almacén.")
+    if not destino.exists():
+        try:
+            devuelto = almacen.snapshot(intento["nombre"], recursos + [marcador])
+            if devuelto.resolve() != destino:
+                raise ValueError("Ruta de snapshot inesperada.")
+        except FileExistsError:
+            # Otro escritor pudo publicar tras la intención: solo aceptar correspondencia exacta.
+            pass
+    _comprobar_scope(destino, intento["nombre"], recursos + [marcador], almacen)
+    recibo = {
+        "nombre": intento["nombre"],
+        "parcial": intento["parcial"],
+        "tareas": intento["tareas"],
+        "archivo": intento["archivo"],
+        "sha256": hashlib.sha256(destino.read_bytes()).hexdigest(),
+        "marcador": ref,
+    }
+    documento["snapshot"] = recibo
+    _guardar(path, documento)
+    return recibo
+
+
+def _finalizar_snapshot(nombre, recursos, almacen, documento, parcial, path, validar):
     registro = documento["snapshot"]
+    actuales = [
+        t["id"]
+        for t in documento["plan"]["tareas"]
+        if documento["tareas"][t["id"]]["estado"] == "completada"
+    ]
     if registro is not None and registro["nombre"] == nombre:
-        actuales = [
-            t["id"]
-            for t in documento["plan"]["tareas"]
-            if documento["tareas"][t["id"]]["estado"] == "completada"
-        ]
         if registro["tareas"] != actuales or registro["parcial"] != parcial:
             raise ValueError("El alcance cambió; se requiere otro nombre de snapshot.")
         _verificar_snapshot(documento, almacen)
         return registro
-    try:
-        path = almacen.snapshot(nombre, recursos)
-    except FileExistsError:
-        # No se adopta un snapshot ajeno, ni uno creado antes de interrumpirse
-        # la escritura de su recibo. Ese caso requiere revisión explícita.
-        raise ValueError("Snapshot existente sin recibo compatible; no se adoptó.") from None
-    return {
-        "nombre": nombre,
-        "parcial": parcial,
-        "tareas": [
-            t["id"]
-            for t in documento["plan"]["tareas"]
-            if documento["tareas"][t["id"]]["estado"] == "completada"
-        ],
-        "archivo": path.relative_to(almacen.ruta).as_posix(),
-        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-    }
+    destino = almacen.ruta / "snapshots" / (nombre + ".json")
+    if destino.exists():
+        raise ValueError("Snapshot existente sin intención acreditada; no se adoptó.")
+    payload = _payload_intencion(
+        documento, nombre, parcial, actuales, _huellas_registros(almacen, actuales, recursos)
+    )
+    _, ref = _marcador(almacen, payload)
+    documento["finalizacion"] = dict(payload, marcador=ref, archivo="snapshots/" + nombre + ".json")
+    _guardar(path, documento)
+    return _completar_intencion(documento, almacen, path, validar)
 
 
 def ejecutar(
@@ -449,8 +670,10 @@ def ejecutar(
     El primer fallo terminal o bloqueo detiene nuevas adquisiciones del trabajo,
     también al reanudar. Se permite recuperar/revalidar recursos ya disponibles.
     Los estados fallida/bloqueada requieren revisión y no se reintentan al reanudar.
-    Si se interrumpe después de crear el snapshot final pero antes de persistir su
-    recibo, se rechaza su adopción automática: requiere revisión explícita.
+    Las finalizaciones nuevas persisten intención y un marcador técnico derivado antes
+    del snapshot. Su correspondencia exacta permite reconciliar un recibo interrumpido;
+    no acredita autoría criptográfica frente a un escritor malicioso del almacén.
+    Snapshots legacy sin intención o ajenos siguen requiriendo revisión explícita.
 
     """
     try:
@@ -480,6 +703,10 @@ def ejecutar(
     with _bloqueo(path):
         d = _cargar(path, plan, max_intentos, politica)
         _verificar_snapshot(d, almacen)
+        if d["finalizacion"] is not None and (
+            d["snapshot"] is None or d["snapshot"].get("marcador") != d["finalizacion"]["marcador"]
+        ):
+            _completar_intencion(d, almacen, path, validar)
         recursos = []
         detenida = any(t["estado"] in ("fallida", "bloqueada") for t in d["tareas"].values())
         for tarea in plan["tareas"]:
@@ -487,6 +714,8 @@ def ejecutar(
             if estado["estado"] in ("fallida", "bloqueada"):
                 continue
             recurso = _recuperar(plan, tarea, estado, almacen, validar)
+            if recurso is not None:
+                _verificar_procedencia_final(d, tarea, recurso, almacen)
             if recurso is None and detenida:
                 continue
             if recurso is None:
@@ -559,6 +788,7 @@ def ejecutar(
             if parcial and not permitir_parcial or not recursos:
                 raise ValueError("No se crea un snapshot completo de una ejecución incompleta.")
             nombre = "parcial_" + snapshot if parcial else snapshot
-            d["snapshot"] = _finalizar_snapshot(nombre, recursos, almacen, d, parcial)
-            _guardar(path, d)
+            d["snapshot"] = _finalizar_snapshot(
+                nombre, recursos, almacen, d, parcial, path, validar
+            )
         return json.loads(_json(d))

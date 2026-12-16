@@ -341,7 +341,7 @@ class AcquisitionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.ejecutar(snapshot="estudio")
 
-    def test_interrupcion_snapshot_final_requiere_revision_explicita(self):
+    def test_interrupcion_snapshot_final_reconcilia_intencion(self):
         real = self.a.snapshot
 
         def interrumpir(nombre, recursos):
@@ -355,8 +355,7 @@ class AcquisitionTests(unittest.TestCase):
             self.assertRaises(KeyboardInterrupt),
         ):
             self.ejecutar(snapshot="estudio")
-        with self.assertRaises(ValueError):
-            self.ejecutar(snapshot="estudio")
+        self.assertEqual(self.ejecutar(snapshot="estudio")["estado"], "completa")
         self.assertEqual(self.calls, ["1"])
 
     def test_secretos_no_se_ocultan_en_tuplas_json(self):
@@ -493,3 +492,386 @@ class AcquisitionTests(unittest.TestCase):
         self.assertEqual(
             self.a.historico("parcial_ampliado", "simulado:3").metadatos["clave"], "simulado:3"
         )
+
+    def test_intencion_se_persiste_antes_del_snapshot_y_marca_rol(self):
+        real = self.a.snapshot
+
+        def observar(nombre, recursos):
+            if nombre == "estudio":
+                d = json.loads(self.progress.read_bytes())
+                self.assertIsNotNone(d["finalizacion"])
+                self.assertIsNone(d["snapshot"])
+                self.assertEqual(d["finalizacion"]["plan"], self.plan["id"])
+                self.assertEqual(len(recursos), 2)
+                self.assertEqual(
+                    recursos[-1].metadatos["clave"], d["finalizacion"]["marcador"]["clave"]
+                )
+            return real(nombre, recursos)
+
+        with patch.object(self.a, "snapshot", side_effect=observar):
+            d = self.ejecutar(snapshot="estudio")
+        self.assertEqual(d["formato"], "siei.adquisicion.progreso.v2")
+        self.assertEqual(len(d["snapshot"]["tareas"]), 1)
+        self.assertEqual(d["snapshot"]["marcador"], d["finalizacion"]["marcador"])
+
+    def test_crash_antes_de_persistir_intencion_reutiliza_recursos(self):
+        real = acq._guardar
+
+        def fallo(path, d):
+            if d.get("finalizacion") is not None:
+                raise KeyboardInterrupt
+            real(path, d)
+
+        with (
+            patch("siei.acquisition._guardar", side_effect=fallo),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.ejecutar(snapshot="estudio")
+        self.assertFalse((self.a.ruta / "snapshots/estudio.json").exists())
+        self.assertEqual(self.ejecutar(snapshot="estudio")["estado"], "completa")
+        self.assertEqual(self.calls, ["1"])
+
+    def test_crash_despues_de_intencion_antes_snapshot_reanuda_sin_argumento(self):
+        real = self.a.snapshot
+
+        def fallo(nombre, recursos):
+            if nombre == "estudio":
+                raise KeyboardInterrupt
+            return real(nombre, recursos)
+
+        with (
+            patch.object(self.a, "snapshot", side_effect=fallo),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.ejecutar(snapshot="estudio")
+        d = self.ejecutar()
+        self.assertEqual(d["snapshot"]["nombre"], "estudio")
+        self.assertEqual(self.calls, ["1"])
+
+    def test_crash_antes_y_despues_de_recibo_es_idempotente(self):
+        real = acq._guardar
+
+        def fallo(path, d):
+            if d["snapshot"] is not None:
+                raise KeyboardInterrupt
+            real(path, d)
+
+        with (
+            patch("siei.acquisition._guardar", side_effect=fallo),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.ejecutar(snapshot="estudio")
+        antes = (self.a.ruta / "snapshots/estudio.json").read_bytes()
+        d = self.ejecutar()
+        self.assertEqual(self.ejecutar(snapshot="estudio")["snapshot"], d["snapshot"])
+        self.assertEqual((self.a.ruta / "snapshots/estudio.json").read_bytes(), antes)
+        self.assertEqual(self.calls, ["1"])
+
+    def pendiente_finalizacion(self):
+        real = self.a.snapshot
+
+        def fallo(nombre, recursos):
+            path = real(nombre, recursos)
+            if nombre == "estudio":
+                raise KeyboardInterrupt
+            return path
+
+        with (
+            patch.object(self.a, "snapshot", side_effect=fallo),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.ejecutar(snapshot="estudio")
+
+    def test_snapshot_creado_por_colision_sin_marcador_no_se_adopta(self):
+        real = self.a.snapshot
+
+        def ajeno(nombre, recursos):
+            if nombre == "estudio":
+                real(nombre, recursos[:-1])
+                raise KeyboardInterrupt
+            return real(nombre, recursos)
+
+        with (
+            patch.object(self.a, "snapshot", side_effect=ajeno),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.ejecutar(snapshot="estudio")
+        antes = (self.a.ruta / "snapshots/estudio.json").read_bytes()
+        with self.assertRaises(ValueError):
+            self.ejecutar()
+        self.assertEqual((self.a.ruta / "snapshots/estudio.json").read_bytes(), antes)
+        self.assertEqual(self.calls, ["1"])
+
+    def test_intencion_discrepante_no_se_reemplaza(self):
+        self.pendiente_finalizacion()
+        d = json.loads(self.progress.read_bytes())
+        tid = self.plan["tareas"][0]["id"]
+        d["finalizacion"]["recursos"][tid]["version"] = "0" * 64
+        self.progress.write_text(json.dumps(d))
+        antes = self.progress.read_bytes()
+        with self.assertRaises(ValueError):
+            self.ejecutar()
+        self.assertEqual(self.progress.read_bytes(), antes)
+        self.assertEqual(self.calls, ["1"])
+
+    def test_snapshot_corrupto_tras_intencion_no_se_adopta(self):
+        self.pendiente_finalizacion()
+        path = self.a.ruta / "snapshots/estudio.json"
+        for cuerpo in (b"no JSON", b"[]"):
+            with self.subTest(cuerpo=cuerpo):
+                path.write_bytes(cuerpo)
+                with self.assertRaises(ValueError):
+                    self.ejecutar()
+                self.assertEqual(path.read_bytes(), cuerpo)
+
+    def test_marcador_corrupto_o_version_discrepante_no_readquiere(self):
+        self.pendiente_finalizacion()
+        d = json.loads(self.progress.read_bytes())
+        d["finalizacion"]["marcador"]["version"] = "0" * 64
+        self.progress.write_text(json.dumps(d))
+        with self.assertRaises(ValueError):
+            self.ejecutar()
+        self.assertEqual(self.calls, ["1"])
+
+    def test_snapshot_no_admite_recursos_adicionales_tras_intencion(self):
+        self.pendiente_finalizacion()
+        path = self.a.ruta / "snapshots/estudio.json"
+        doc = json.loads(path.read_bytes())
+        extra = self.adquirir(tarea("2"), self.a)
+        doc["recursos"].append(self.a.validar_recurso(extra))
+        path.write_text(json.dumps(doc))
+        with self.assertRaises(ValueError):
+            self.ejecutar()
+
+    def test_legacy_sin_intencion_mantiene_revision_manual(self):
+        d = self.ejecutar()
+        recurso = self.a.local("simulado:1")
+        path = self.a.snapshot("legacy", [recurso])
+        d["formato"] = "siei.adquisicion.progreso.v1"
+        d.pop("ejecucion")
+        d.pop("finalizacion")
+        self.progress.write_text(json.dumps(d))
+        antes = path.read_bytes()
+        with self.assertRaises(ValueError):
+            self.ejecutar(snapshot="legacy")
+        self.assertEqual(path.read_bytes(), antes)
+        self.assertEqual(self.calls, ["1"])
+
+    def test_recibo_legacy_registrado_sigue_sin_marcador(self):
+        import hashlib
+
+        d = self.ejecutar()
+        path = self.a.snapshot("legacy", [self.a.local("simulado:1")])
+        d["formato"] = "siei.adquisicion.progreso.v1"
+        d.pop("ejecucion")
+        d.pop("finalizacion")
+        d["snapshot"] = {
+            "nombre": "legacy",
+            "parcial": False,
+            "tareas": [self.plan["tareas"][0]["id"]],
+            "archivo": "snapshots/legacy.json",
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
+        self.progress.write_text(json.dumps(d))
+        antes = path.read_bytes()
+        self.assertEqual(self.ejecutar(snapshot="legacy")["snapshot"], d["snapshot"])
+        self.assertEqual(path.read_bytes(), antes)
+        self.assertEqual(self.calls, ["1"])
+
+    def test_parcial_registrado_se_valida_con_intencion_posterior_interrumpida(self):
+        self.plan = acq.crear_plan([tarea("1"), tarea("2"), tarea("3")])
+        self.adquirir(tarea("2"), self.a)
+        adquirir = Mock(side_effect=RuntimeError("fallo"))
+        anterior = self.ejecutar(adquirir=adquirir, snapshot="primero", permitir_parcial=True)
+        viejo = (self.a.ruta / "snapshots/parcial_primero.json").read_bytes()
+        self.adquirir(tarea("3"), self.a)
+        real = self.a.snapshot
+
+        def interrumpir(nombre, recursos):
+            if nombre == "parcial_segundo":
+                raise KeyboardInterrupt
+            return real(nombre, recursos)
+
+        with (
+            patch.object(self.a, "snapshot", side_effect=interrumpir),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.ejecutar(adquirir=adquirir, snapshot="segundo", permitir_parcial=True)
+        d = self.ejecutar(adquirir=Mock(side_effect=AssertionError("No adquirir")))
+        self.assertEqual(d["snapshot"]["nombre"], "parcial_segundo")
+        self.assertEqual(len(d["snapshot"]["tareas"]), 2)
+        self.assertNotEqual(d["snapshot"]["marcador"], anterior["snapshot"]["marcador"])
+        self.assertEqual((self.a.ruta / "snapshots/parcial_primero.json").read_bytes(), viejo)
+        self.assertEqual(self.ejecutar()["snapshot"], d["snapshot"])
+
+    def test_objeto_marcador_corrupto_detiene_reconciliacion(self):
+        self.pendiente_finalizacion()
+        d = json.loads(self.progress.read_bytes())
+        ref = d["finalizacion"]["marcador"]
+        (self.a.ruta / "objetos" / ref["sha256"]).write_bytes(b"corrupto")
+        antes = self.progress.read_bytes()
+        with self.assertRaises(ValueError):
+            self.ejecutar()
+        self.assertEqual(antes, self.progress.read_bytes())
+        self.assertEqual(self.calls, ["1"])
+
+    def test_terminacion_real_de_subproceso_reconcilia_finalizacion(self):
+        import os
+        import subprocess
+        import sys
+        import time
+
+        script = """import sys,time,json
+from pathlib import Path
+from unittest.mock import patch
+import keyring,requests
+from siei import Almacen,acquisition as acq
+from siei.storage import Descarga
+def tarea():
+ return {"clave":"simulado:1","consulta":{"proveedor":"SINTETICO","sistema":"prueba","canal":"simulado","parametros":{"serie":"1"}},"validacion":{"version":"prueba.v1"}}
+root=Path(sys.argv[1]);fase=sys.argv[2];a=Almacen(root/"store");progreso=root/"job.json"
+def prohibido(*a,**kw):raise AssertionError("Sin red ni credenciales")
+requests.sessions.Session.request=prohibido;keyring.get_password=prohibido
+def pausa():
+ (root/"ready").write_text("ready")
+ while True:time.sleep(.02)
+def adquirir(t,store):return store.obtener(t["clave"],lambda h:Descarga(b'{"serie":"1","valor":"100.00"}'),validar=json.loads)
+def validar(t,r):assert json.loads(r.contenido)["serie"]=="1"
+real_snapshot=a.snapshot;real_guardar=acq._guardar
+def snapshot(nombre,recursos):
+ if nombre=="estudio" and fase=="antes_snapshot":pausa()
+ resultado=real_snapshot(nombre,recursos)
+ if nombre=="estudio" and fase=="despues_snapshot":pausa()
+ return resultado
+def guardar(path,d):
+ if d["snapshot"] is not None and fase=="antes_recibo":pausa()
+ return real_guardar(path,d)
+with patch.object(a,"snapshot",side_effect=snapshot),patch("siei.acquisition._guardar",side_effect=guardar):
+ acq.ejecutar(acq.crear_plan([tarea()]),almacen=a,progreso=progreso,adquirir=adquirir,validar=validar,snapshot="estudio")
+"""
+        for fase in ("antes_snapshot", "despues_snapshot", "antes_recibo"):
+            with self.subTest(fase=fase):
+                root = Path(self.tmp.name) / fase
+                root.mkdir()
+                archivo = root / "interrumpir.py"
+                archivo.write_text(script, encoding="utf-8")
+                env = os.environ.copy()
+                env["PYTHONDONTWRITEBYTECODE"] = "1"
+                proc = subprocess.Popen(
+                    [sys.executable, "-B", str(archivo), str(root), fase],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+                try:
+                    limite = time.monotonic() + 15
+                    while (
+                        not (root / "ready").exists()
+                        and proc.poll() is None
+                        and time.monotonic() < limite
+                    ):
+                        time.sleep(0.01)
+                    self.assertTrue(
+                        (root / "ready").exists(),
+                        "El subproceso no alcanzó el punto de interrupción",
+                    )
+                    proc.terminate()
+                    proc.wait(timeout=5)
+                    self.assertNotEqual(proc.returncode, 0)
+                finally:
+                    if proc.poll() is None:
+                        proc.terminate()
+                        proc.wait(timeout=5)
+                    stdout, stderr = proc.communicate(timeout=5)
+                store = Almacen(root / "store")
+                d = acq.ejecutar(
+                    self.plan,
+                    almacen=store,
+                    progreso=root / "job.json",
+                    adquirir=Mock(side_effect=AssertionError("No readquirir")),
+                    validar=self.validar,
+                )
+                self.assertEqual(d["snapshot"]["nombre"], "estudio")
+                self.assertEqual(d["estado"], "completa")
+                self.assertEqual(
+                    acq.ejecutar(
+                        self.plan,
+                        almacen=store,
+                        progreso=root / "job.json",
+                        adquirir=Mock(side_effect=AssertionError("No readquirir")),
+                        validar=self.validar,
+                    )["snapshot"],
+                    d["snapshot"],
+                )
+
+    def test_finalizacion_admite_recurso_legacy_sin_version_explicita(self):
+        import hashlib
+
+        original = self.adquirir(tarea(), self.a)
+        m = original.metadatos
+        version = m.pop("version")
+        m.pop("version_estadistica", None)
+        m.pop("formato", None)
+        carpeta = self.a.ruta / "historial" / hashlib.sha256(b"simulado:1").hexdigest()
+        (carpeta / (version + ".json")).unlink()
+        (carpeta / ("a" * 32 + ".json")).write_text(json.dumps(m))
+        indice = self.a.ruta / "cache" / (hashlib.sha256(b"simulado:1").hexdigest() + ".json")
+        indice.write_text(json.dumps(m))
+        d = self.ejecutar(
+            snapshot="legacy_recurso", adquirir=Mock(side_effect=AssertionError("No readquirir"))
+        )
+        self.assertIsNone(next(iter(d["tareas"].values()))["recurso"]["version"])
+        self.assertEqual(self.ejecutar(snapshot="legacy_recurso")["snapshot"], d["snapshot"])
+
+    def test_intencion_fija_procedencia_legacy_ademas_de_clave_y_hash(self):
+        import copy
+        import hashlib
+
+        for fase in ("antes_snapshot", "recibo_registrado"):
+            with self.subTest(fase=fase), tempfile.TemporaryDirectory() as temporal:
+                root = Path(temporal)
+                self.a = Almacen(root / "store")
+                self.progress = root / "job.json"
+                self.calls = []
+                original = self.adquirir(tarea(), self.a)
+                m = original.metadatos
+                version = m.pop("version")
+                m.pop("version_estadistica", None)
+                m.pop("formato", None)
+                identificador = hashlib.sha256(b"simulado:1").hexdigest()
+                carpeta = self.a.ruta / "historial" / identificador
+                (carpeta / (version + ".json")).unlink()
+                (carpeta / ("a" * 32 + ".json")).write_text(json.dumps(m))
+                (self.a.ruta / "cache" / (identificador + ".json")).write_text(json.dumps(m))
+                if fase == "antes_snapshot":
+                    real = self.a.snapshot
+
+                    def interrumpir(nombre, recursos, real=real):
+                        if nombre == "estudio":
+                            raise KeyboardInterrupt
+                        return real(nombre, recursos)
+
+                    with (
+                        patch.object(self.a, "snapshot", side_effect=interrumpir),
+                        self.assertRaises(KeyboardInterrupt),
+                    ):
+                        self.ejecutar(snapshot="estudio")
+                else:
+                    self.ejecutar(snapshot="estudio")
+                progreso = json.loads(self.progress.read_bytes())
+                tid = self.plan["tareas"][0]["id"]
+                ref = progreso["tareas"][tid]["recurso"]
+                otra = copy.deepcopy(m)
+                otra["fuente"] = "otra procedencia sintética"
+                self.assertEqual(m["sha256"], otra["sha256"])
+                self.assertNotIn("version", otra)
+                (carpeta / ("b" * 32 + ".json")).write_text(json.dumps(otra))
+                checkpoint = self.a.ruta / "snapshots" / (ref["checkpoint"] + ".json")
+                doc = json.loads(checkpoint.read_bytes())
+                doc["recursos"] = [otra]
+                checkpoint.write_text(json.dumps(doc))
+                antes = self.progress.read_bytes()
+                with self.assertRaises(ValueError):
+                    self.ejecutar()
+                self.assertEqual(self.progress.read_bytes(), antes)
+                self.assertEqual(self.calls, ["1"])
