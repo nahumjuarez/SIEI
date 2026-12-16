@@ -21,7 +21,7 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 git diff --check
 ```
 
-La suite ordinaria usa datos sintéticos y temporales. Las tres pruebas archivadas se habilitan mediante `SIEI_ARCHIVOS` y `SIEI_INPC_PILOTO`; sin estas variables se omiten explícitamente. En ejecuciones protegidas, copiar los insumos necesarios a un temporal externo y ajustar allí el manifiesto de prueba, sin cambiar el original. Bloquear el transporte real de requests, las conexiones y keyring; restringir escrituras a ese temporal. Los subprocesos de pruebas deben conservar `PYTHONDONTWRITEBYTECODE=1` y su aislamiento.
+La suite ordinaria usa datos sintéticos y temporales. La suite ordinaria usa datos sintéticos y temporales. Las siete pruebas archivadas se habilitan mediante `SIEI_ARCHIVOS`, `SIEI_INPC_PILOTO`, `SIEI_IQY_ARCHIVOS` y `SIEI_BANXICO_DIRECTORIO`; sin los insumos correspondientes se omiten explícitamente. En ejecuciones protegidas, copiar los insumos necesarios a un temporal externo y ajustar allí el manifiesto de prueba, sin cambiar el original. Bloquear el transporte real de requests, las conexiones y keyring; restringir escrituras a ese temporal. Los subprocesos de pruebas deben conservar `PYTHONDONTWRITEBYTECODE=1` y su aislamiento.
 
 Coverage está configurado con ramas. Sobrescribir `COVERAGE_FILE` con una ruta temporal externa antes de ejecutarlo para evitar la salida predeterminada en `.git`. No usar una ruta de almacén real para pruebas de persistencia.
 
