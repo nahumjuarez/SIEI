@@ -14,6 +14,6 @@ El progreso contiene referencias exactas y estados, no originales. Reconciliar s
 
 ## Consecuencias
 
-Se conserva el almacén existente y no cambia su contrato. Se generan snapshots operativos adicionales que no deben confundirse con entregas científicas ni borrarse automáticamente. Una interrupción final antes de persistir el recibo exige revisión; las tareas protegidas no se readquieren. No se promete una sola petición HTTP por tarea bajo cualquier fallo.
+Se conserva el almacén existente y no cambia su contrato. Se generan snapshots operativos adicionales que no deben confundirse con entregas científicas ni borrarse automáticamente. Para finalizaciones nuevas, [ADR-003](003-finalizacion-recuperable.md) permite reconciliar el recibo mediante intención y marcador persistentes; los casos antiguos sin intención siguen requiriendo revisión. Las tareas protegidas no se readquieren. No se promete una sola petición HTTP por tarea bajo cualquier fallo.
 
 Pruebas: caché actualizada, interrupciones antes/después de adquirir/checkpoint/progreso, corrupción, discrepancia, presupuesto, snapshot ajeno/alterado y reloj simulado. Reconsiderar una API pública adicional de referencias solo si se demuestra una necesidad que los checkpoints no satisfagan.

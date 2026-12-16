@@ -24,4 +24,4 @@ Los descriptores v2 reciben ese contexto en adquisiciones individuales y lotes. 
 
 IQY tiene parser separado del REST Banxico y del árbol INPC, reutilizando el mismo almacén. El catálogo común preserva identidad proveedor/sistema/ID y contextos, sobre el buscador actual. El coordinador es secuencial: progreso operativo y checkpoints no sustituyen el snapshot científico.
 
-Los contratos, evidencia y límites están en [contratos históricos](contratos-historicos.md), la decisión de checkpoints en [ADR-002](adr/002-checkpoints-operativos.md), y las relaciones pendientes en [HIST-006](HIST-006.md). No se han implementado empalmes automáticos ni un registro de proveedores en línea.
+Los contratos, evidencia y límites están en [contratos históricos](contratos-historicos.md), la decisión de checkpoints en [ADR-002](adr/002-checkpoints-operativos.md), y las relaciones implementadas en [HIST-006](HIST-006.md). No se han implementado empalmes automáticos ni un registro de proveedores en línea.

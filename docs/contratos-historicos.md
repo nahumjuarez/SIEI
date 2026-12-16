@@ -1,4 +1,4 @@
-# Contratos históricos implementados en Ronda 04
+# Contratos históricos implementados
 
 ## Identidades y evidencia
 
@@ -38,6 +38,12 @@ Estados: pendiente, en_curso, completada, espera_reintento, bloqueada y fallida.
 
 Cada tarea tiene un checkpoint operativo `trabajo_*`, creado con snapshot/historico/validar_recurso públicos. Protege el recurso exacto incluso si luego cambia la caché. Si una interrupción ocurrió tras adquirir y antes de registrar progreso, se reconcilia el checkpoint o recurso local validado. Corrupción, checkpoint registrado ausente o referencia discrepante detienen la recuperación; no se sustituyen automáticamente.
 
-El snapshot científico final se separa del progreso. Una ejecución incompleta solo puede generar un snapshot parcial explícito con `permitir_parcial=True`, identificado como tal. El recibo final conserva alcance, ruta relativa del Path público retornado y SHA-256. Un snapshot parcial registrado conserva su alcance histórico aunque después se reconcilien más recursos: ampliar esa entrega exige otro nombre explícito. Un snapshot ajeno no se adopta. **Límite deliberado:** una interrupción entre crear el snapshot científico y guardar su recibo requiere revisión explícita; no readquiere tareas ya protegidas.
+El snapshot científico final se separa del progreso. Una ejecución incompleta solo puede generar un snapshot parcial explícito con `permitir_parcial=True`, identificado como tal. El recibo final conserva alcance, ruta relativa del Path público retornado y SHA-256. Un snapshot parcial registrado conserva su alcance histórico aunque después se reconcilien más recursos: ampliar esa entrega exige otro nombre explícito. Un snapshot ajeno no se adopta. Desde Ronda 05, el progreso v2 persiste intención y marcador técnico antes del snapshot. La entrega incluye recursos científicos más el marcador; el recibo los distingue. Se reconcilia únicamente correspondencia exacta de ejecución, plan, referencias, procedencia y alcance. Snapshots antiguos sin intención ni recibo siguen bajo revisión manual. Véase [ADR-003](adr/003-finalizacion-recuperable.md).
 
 La ejecución automática validada inicialmente usa proveedores simulados. Una prueba de integración adicional usa IQY sintético, catálogo y el mismo almacén, sin servicio real. Para usar proveedores en línea o el almacén compartido hace falta autorización específica. Véase [ADR-002](adr/002-checkpoints-operativos.md).
+
+## Relaciones y revisión de contratos
+
+`from siei import lineage` expone las relaciones documentales y el linaje técnico separados. Esquemas, APIs, cardinalidades, incertidumbre y límites se especifican en [HIST-006](HIST-006.md). No ejecuta empalmes.
+
+API-001 revisó directamente IQY, catálogo y coordinador y sus regresiones: políticas estricta/disponible también en caché/offline, mallas mensuales sin huecos, consulta distinta de serie/base; identidades compuestas, evidencia/conflictos y contextos sin mezclar, filtros sobre cobertura anunciada y compatibilidad INEGI; planes deterministas, límites terminales y checkpoints exactos. No se acreditó un defecto adicional en IQY/catálogo que justificara cambiar su API. El cambio semántico deliberado es la finalización recuperable documentada en ADR-003. La integración de proveedores sigue probada con transporte sintético y evidencia archivada, sin adquirir estadísticas nuevas.
