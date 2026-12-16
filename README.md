@@ -5,14 +5,14 @@
 Biblioteca de Python para adquirir, validar, conservar y reutilizar información económica de fuentes oficiales. Centraliza el almacenamiento de datos y sus versiones sin sustituir la metodología ni el código de cada investigación.
 
 - Autor: Nahum Caleb Juarez Espinosa.
-- Versión: 0.1.0 (experimental).
+- Versión candidata: 0.3.0 (experimental; sin publicar).
 - Licencia: [BSD-3-Clause](LICENSE).
 
 El desarrollo cuenta con asistencia de IA y está sujeto a revisión humana. Las validaciones técnicas no constituyen una certificación de validez científica.
 
 ## Instalación y calidad
 
-El paquete requiere Python 3.13 o superior. Las pruebas documentadas se realizaron con Python 3.13.5 en Windows.
+El paquete requiere Python 3.13 o superior. Las pruebas documentadas se realizaron con Python 3.13.5 en Windows y Ubuntu 24.04.
 
 Desde la raíz del repositorio, para una instalación nueva en Windows (PowerShell):
 
@@ -110,7 +110,7 @@ almacen/
 
 El contenido se valida antes de publicar el índice vigente. Temporales, fsync y reemplazo en el mismo directorio protegen la operación probada. Un fallo puede dejar un objeto o historial no vigente, pero no debe sustituir el índice anterior. No se intenta adivinar una recuperación a partir del archivo más reciente.
 
-El bloqueo usa el sistema operativo y se libera al terminar el proceso; `writer.lock` permanece y no debe borrarse para desbloquear una operación activa. Un archivo residual vacío no impide continuar. No mezcle escritores de versiones antiguas y nuevas. Se ha probado Windows; la rama POSIX y las unidades de red requieren validación adicional.
+El bloqueo usa el sistema operativo y se libera al terminar el proceso; `writer.lock` permanece y no debe borrarse para desbloquear una operación activa. Un archivo residual vacío no impide continuar. No mezcle escritores de versiones antiguas y nuevas. Los mecanismos de bloqueo y recuperación se han probado en Windows y Ubuntu 24.04 sobre los sistemas de archivos de los entornos examinados. Las unidades de red y la durabilidad ante cortes eléctricos requieren validación adicional.
 
 ```python
 diagnostico = almacen.auditar_objetos()
@@ -162,4 +162,220 @@ $env:SIEI_ARCHIVOS = Join-Path $HOME "datos\inegi"
 .\.venv\Scripts\python.exe -m unittest discover -v
 ```
 
-Las dos pruebas archivadas se omiten explícitamente sin esa variable. Los demás casos son sintéticos y locales; no consumen APIs reales. Las pruebas de instalación convencional y las comprobaciones autenticadas se realizan por separado. Las capacidades y límites reales de cada proveedor deben revisarse antes de utilizarlo en resultados publicados.
+Las dos pruebas INEGI archivadas se omiten explícitamente sin esa variable; el
+ensayo INPC adicional se habilita con SIEI_INPC_PILOTO, como se explica abajo. Los demás casos son sintéticos y locales; no consumen APIs reales. Las pruebas de instalación convencional y las comprobaciones autenticadas se realizan por separado. Las capacidades y límites reales de cada proveedor deben revisarse antes de utilizarlo en resultados publicados.
+
+## Índices históricos INPC por ciudad y genérico (ampliación local)
+
+`from siei import inpc` incorpora el exportador oficial de
+[INEGI, estructura112](https://www.inegi.org.mx/app/indicesdeprecios/Estructura.aspx?idEstructura=112),
+rama **mensual, base segunda quincena de diciembre2010**. Se comprobó con tortilla
+de maíz y huevo en Puebla e Iguala. Son índices de precios ciudad–genérico, no
+precios promedio monetarios ni sustitutos nacionales. B0/CON-001 dispone de un wheel local verificado de la versión 0.2.0, sin publicación remota.
+Los cambios históricos posteriores requieren una validación de artefacto propia.
+
+```python
+from siei import Almacen, inpc
+
+almacen = Almacen(RUTA_ABSOLUTA_DEL_ALMACEN)
+recurso = inpc.obtener(
+    "252758",  # Tortilla de maíz, Puebla: ID verificado en estructura112
+    generico="Tortilla de maíz",  # Control exacto de identidad contra el CSV recibido
+    ciudad="Puebla, Pue.",
+    inicio=2001,
+    fin=2012,  # Años completos, como admite el formulario oficial
+    almacen=almacen,
+)
+datos = inpc.a_dataframe(recurso.contenido, generico="Tortilla de maíz")
+metadata = inpc.metadatos(recurso.contenido, generico="Tortilla de maíz")
+almacen.snapshot("piloto_inpc_nuevo", [recurso])
+exacto = almacen.historico("piloto_inpc_nuevo", inpc.clave("252758", 2001, 2012))
+```
+
+`RUTA_ABSOLUTA_DEL_ALMACEN` es una ruta definida por el investigador. No se instala
+ni configura otro almacén. Se mantienen TTL, `actualizar=True`, `sin_conexion=True`
+y snapshots exactos existentes. Los snapshots nunca se sobrescriben.
+
+La exportación hace POST al formulario `Exportacion.aspx?INPtipoExporta=CSV`.
+Sus campos se verificaron en el JavaScript oficial: selección `e|ID,`, tipo
+`Niveles`, metadata1, orientación vertical y años explícitos. Se prefirió este
+mecanismo de exportación a la automatización de navegador. La respuesta original,
+incluida su fecha de consulta, se conserva como bytes; una firma estadística excluye
+solo esa fecha y normaliza la representación decimal para detectar cambios reales.
+No se descartan los originales ni se reescriben los archivos del proveedor.
+
+El parser reconoce el CSV Windows-1252 del formulario y UTF-8 con BOM, valida el
+identificador de serie, el genérico, la ciudad, frecuencia mensual, unidad, referencia,
+duplicados, valores positivos finitos y todos los meses de los años solicitados.
+Una respuesta HTTP200 con HTML de error se rechaza. Las ausencias no se imputan.
+`OBS_VALUE` conserva el texto original; `valor` es una conversión numérica derivada
+mediante las reglas de precisión existentes. `numerico=False` omite esa conversión.
+`TIME_PERIOD` usa YYYY-MM. Los metadatos quedan también en `df.attrs['serie']`.
+
+Los IDs son de **series completas**, no códigos de ingrediente ni códigos genéricos
+intercambiables entre ciudades. El módulo exige nombres oficiales exactos y no busca
+IDs mediante semejanza textual. Para ampliar la cobertura se debe verificar la ruta
+mensual→ciudad→objeto del gasto→genérico en el árbol y contrastarla con la metadata
+recibida. Las ramas actuales pueden mostrar «Servicio no disponible» para fechas
+posteriores al cierre de la base2010; eso no significa que su CSV histórico esté vacío.
+
+El piloto se puede adquirir y congelar con:
+
+```powershell
+.\.venv\Scripts\python.exe examples\inpc_piloto.py --almacen RUTA_ABSOLUTA_DEL_ALMACEN --salida output\inpc\mi_piloto --snapshot mi_piloto_inpc
+```
+
+Para repetirlo sin red, use otra carpeta de salida y el mismo nombre:
+
+```powershell
+.\.venv\Scripts\python.exe examples\inpc_piloto.py --almacen RUTA_ABSOLUTA_DEL_ALMACEN --salida output\inpc\repeticion --snapshot mi_piloto_inpc --sin-conexion
+```
+
+El ejemplo tiene cuatro IDs documentados, valida144 observaciones por serie durante
+2001–2012 y guarda CSV derivado, metadatos y manifiesto con versiones/hashes. No
+importa ni modifica IPPCN. Su evidencia real está en `output/inpc/INFORME.md`,
+ignorado por Git. No se añaden dependencias nuevas.
+
+Las pruebas ordinarias siguen sin Internet. El ensayo sobre el piloto oficial
+congelado es optativo y separado:
+
+```powershell
+$env:SIEI_INPC_PILOTO = RUTA_ABSOLUTA_DE_LA_CARPETA_DEL_PILOTO
+.\.venv\Scripts\python.exe -m unittest tests.test_archived.InpcArchivedTests -v
+Remove-Item Env:SIEI_INPC_PILOTO
+```
+
+**Integración posterior con IPPCN.** Los índices originales permanecen en su base
+estadística. Si la revisión metodológica aprueba la normalización individual a
+febrero2001, la operación es explícita y se aplica fuera del motor:
+
+```python
+from siei import reexpresar
+
+normalizado = reexpresar(datos, "2001-02", comparable=True)
+# periodo = TIME_PERIOD; indice = indice_reexpresado.
+# serie = metadata['serie']; recurso = versión y sha256 del recurso exacto.
+# ciudad/alimento requieren la concordancia aprobada de IPPCN.
+```
+
+`comparable=True` es una declaración del investigador, no una certificación de
+continuidad. Una serie retrospectiva continua no garantiza que coincida con la
+versión que se utilizó en2012. El cambio de base2010 incluyó modificaciones de
+clasificación; se debe revisar la apertura tortilla/tostadas antes de homologar
+series anteriores. Véase el [documento histórico de INEGI](https://www.inegi.org.mx/contenidos/productos/prod_serv/contenidos/espanol/bvinegi/productos/nueva_estruc/702825070045.pdf),
+secciones1.3 y1.3.1. La transición Banco de México–INEGI de2011 no se resuelve
+creando un empalme manual: para este piloto se consumió una sola serie publicada
+por INEGI para cada combinación, sin mezclar proveedores.
+
+**Diagnóstico seguro.** `ErrorActualizacion` conserva su comportamiento y no devuelve
+una versión vieja automáticamente. Ahora expone `codigo` y `http` cuando el proveedor
+emite un `ErrorFuente` acotado; no copia mensajes arbitrarios, cuerpos ni URL de la
+excepción original. Categorías: conexión, HTTP, respuesta inválida, identidad de
+serie/genérico/geografía, periodicidad, referencia y cobertura. Los errores de
+argumentos locales son `ValueError`. Un HTTP400 no se etiqueta como «serie inexistente»
+sin evidencia: el mismo ID puede funcionar en el exportador y fallar en la API del
+Banco de Indicadores. Los proveedores que aún no tipifican la causa conservan
+`codigo='actualizacion'`. Consulte `local()` solo mediante una decisión explícita.
+
+
+### Catálogo y exportación INPC por lotes
+
+`inpc.catalogo(nodo, nivel=..., expandir=True, almacen=a)` reproduce el despliegue
+oficial de un nodo observado. `inpc.nodos_catalogo(r.contenido)` devuelve jerarquía,
+identificadores explícitos, hojas y metadatos publicados. Un nodo sin ID no es una
+serie inferida ni una prueba de inexistencia; pueden repetirse consultas fallidas.
+
+`inpc.obtener_lote(fichas, inicio=2001, fin=2012, almacen=a)` acepta hasta50 fichas
+con `serie`, `generico` y `ciudad` oficiales. Guarda un CSV original multicolumna y
+valida todas las identidades y todos los meses antes de publicarlo. Los IDs se
+ordenan y deduplicarlos corresponde al consumidor; una repetición se rechaza.
+`inpc.metadatos(bytes, serie=id)` e `inpc.a_dataframe(bytes, serie=id)` seleccionan
+una columna explícita. Un CSV con varias series exige esa selección; no se escoge
+silenciosamente la primera. La firma estadística excluye solo fecha de consulta.
+
+Agrupe por años disponibles antes de exportar: una serie iniciada en2002 no cubre
+la base febrero2001. No se rellena su historia ni se reexpresa automáticamente.
+El almacén admite un escritor: ejecute sus adquisiciones secuencialmente y
+reutilice las versiones locales. Los snapshots fijan los recursos efectivamente
+consumidos; los lotes conservan también sus columnas originales adicionales.
+
+
+Para adquisición diagnóstica, `obtener_lote(..., completo=False)` conserva marcadores
+oficiales de ausencia, incluido `NA`, sin rellenarlos. El modo predeterminado sigue
+exigiendo cobertura numérica completa, también al reutilizar un recurso guardado.
+La cuadrícula de meses y las identidades se validan en ambos modos. La disponibilidad
+anunciada en el árbol no garantiza ausencia de `NA` dentro del intervalo.
+
+En nombres con comas, pase el genérico completo observado en catálogo a
+`metadatos(..., serie=id, generico=nombre)` y `a_dataframe` con los mismos argumentos.
+Se verifica el sufijo literal completo del título oficial; separar el título solo
+por su última coma truncaría esos nombres. El título y la ruta originales se
+conservan íntegros para verificar su contexto de clasificación.
+
+
+## Consolidación 0.2.0 y documentación de desarrollo
+
+Sin contexto, `inpc.metadatos` y `inpc.a_dataframe` conservan título/ruta y devuelven
+`generico=None`, `generico_verificado=False`. No se infiere un nombre separando comas,
+incluso cuando el último segmento parece un nombre simple. Pase `generico=nombre`
+completo previamente verificado para contrastarlo con el título. Esto cambia el valor
+inferido de versiones anteriores de forma intencional para evitar información engañosa.
+
+`inpc.describir(bytes, genericos={"123": "Nombre completo"})` admite un mapa completo
+por ID. `obtener` y `obtener_lote` propagan las identidades ya validadas; las nuevas
+adquisiciones usan descriptores `inpc.csv.decimal.v2` o `inpc.csv.lote.decimal.v2`.
+Los recursos existentes conservan sus descriptores anteriores, también offline:
+no hay migración ni regeneración automática. Para reinterpretarlos se requerirá un
+trabajo independiente que preserve las referencias históricas.
+
+`inpc.catalogo` revalida contenido adquirido, de caché y offline. Su transporte
+admite 200/304 bajo el contrato del almacén; el 304 se ha comprobado mediante
+simulación, sin afirmar que se observó en el servicio real. Un rechazo no repara
+el recurso automáticamente ni activa red durante offline.
+
+- [Contribuir y verificar](CONTRIBUTING.md).
+- [Instrucciones operativas para agentes](AGENTS.md).
+- [Contratos arquitectónicos](docs/arquitectura.md).
+- [Programa histórico y condiciones de B0](docs/ROADMAP.md).
+- [Decisión sobre contexto INPC](docs/adr/001-contexto-inpc.md).
+
+B0 fue aprobado tras construir y verificar su wheel desde el commit exacto.
+Los resultados de la instalación editable o del wheel 0.1.0 anterior no acreditan
+otros artefactos. Las ramas históricas posteriores se validarán por separado en HIST-007.
+
+
+## Capacidades históricas en desarrollo (Ronda04)
+
+B0/CON-001 fue aprobado en el commit `860e589`. Las capacidades siguientes se
+implementan en ramas locales posteriores: no forman parte del wheel B0 ya validado
+ni constituyen una publicación nueva. La versión no se cambia en esta ronda.
+
+- `from siei import banxico_iqy`: parser mensual IQY, `validar`, `metadatos`,
+  `a_dataframe`, `describir` y adquisición explícita sobre el almacén existente.
+  `completo=True` exige cobertura solicitada; `False` admite la intersección publicada.
+  `version=2` del servicio se mantiene separado de la referencia estadística recibida.
+- `catalog_sources.normalizar_recurso` y `construir_catalogo_historico` conservan
+  procedencia, evidencia y contextos de varias fuentes; `buscar` sigue siendo el
+  buscador único. Sus nuevos filtros `intervalo` y `modo_temporal` consultan cobertura
+  anunciada, sin cambiar el filtro `periodo` anterior.
+- `acquisition.crear_plan` y `acquisition.ejecutar`: coordinación secuencial mediante
+  callbacks, con manifiesto de progreso y checkpoints exactos. No hay descargas
+  concurrentes ni reintentos universales para HTTP400/429. Un trabajo incompleto
+  no produce silenciosamente un snapshot completo.
+
+Las pruebas ordinarias son sintéticas y no requieren los originales privados.
+`SIEI_IQY_ARCHIVOS` habilita el contraste IQY archivado y
+`SIEI_BANXICO_DIRECTORIO` la muestra CP103. La evidencia acredita 624 pares IQY
+archivados y 421 IDs de ese directorio, sin afirmar exhaustividad histórica.
+
+Véanse [contratos y límites](docs/contratos-historicos.md),
+[checkpoints operativos](docs/adr/002-checkpoints-operativos.md),
+[diseño de relaciones](docs/HIST-006.md) y [estado del programa](docs/ROADMAP.md).
+Toda adquisición real o uso del almacén compartido requiere autorización propia;
+esta ronda utilizó únicamente respuestas existentes y almacenes temporales.
+
+## Candidata 0.3.0
+
+Añade finalización recuperable mediante intención persistente y marcador técnico explícito en el snapshot, junto con relaciones documentales y linaje técnico versionados. Véanse [contratos históricos](docs/contratos-historicos.md), [HIST-006](docs/HIST-006.md) y [cambios](CHANGELOG.md). Los recibos antiguos se leen; snapshots sin recibo ni intención acreditable conservan revisión manual.
+
+Validación local completa en Windows con Python 3.13.5: 268 pruebas aprobadas sin omisiones y cobertura con ramas del 88.1176 %. La integración continua acredita Windows y Ubuntu 24.04, con 261 pruebas aprobadas y siete pruebas archivadas omitidas en cada plataforma. No se acredita compatibilidad con macOS, unidades de red ni durabilidad ante cortes eléctricos. La construcción y validación del artefacto definitivo requieren evidencia independiente. No se han realizado adquisiciones estadísticas nuevas durante la Ronda 07 ni empalmes automáticos.

@@ -91,8 +91,37 @@ class Recurso:
         return self.metadatos["sha256"]
 
 
+class ErrorFuente(RuntimeError):
+    """Diagnóstico acotado del proveedor, sin URL, cuerpos ni excepciones originales."""
+
+    def __init__(self, codigo, *, http=None):
+        mensajes = {
+            "conexion": "Error de conexión con el proveedor.",
+            "http": "Error HTTP del proveedor.",
+            "respuesta_invalida": "Respuesta del proveedor inválida.",
+            "serie": "La identidad de serie no coincide o no es verificable.",
+            "generico": "El genérico recibido no coincide con el solicitado.",
+            "geografia": "La geografía recibida no coincide con la solicitada.",
+            "periodicidad": "Periodicidad incompatible.",
+            "referencia": "Referencia estadística incompatible.",
+            "cobertura": "Cobertura incompleta, con faltantes o fuera del intervalo.",
+        }
+        if (
+            codigo not in mensajes
+            or http is not None
+            and (isinstance(http, bool) or not isinstance(http, int) or not 100 <= http <= 599)
+        ):
+            raise ValueError("Código de diagnóstico inválido.")
+        self.codigo = codigo
+        self.http = http
+        super().__init__(mensajes[codigo] + (f" HTTP {http}." if http is not None else ""))
+
+
 class ErrorActualizacion(RuntimeError):
-    """Una actualización falló; recuperar la versión anterior exige local()."""
+    """Falló la actualización; codigo/http son seguros, local() exige elección explícita."""
+
+    codigo = "actualizacion"
+    http = None
 
 
 def solicitar(url: str, *, headers=None, params=None) -> Descarga:
@@ -102,9 +131,9 @@ def solicitar(url: str, *, headers=None, params=None) -> Descarga:
             url, headers=headers or {}, params=params, timeout=(10, 60), allow_redirects=False
         )
     except requests.RequestException:
-        raise RuntimeError("Error de conexión con el proveedor.") from None
+        raise ErrorFuente("conexion") from None
     if respuesta.status_code not in (200, 304):
-        raise RuntimeError(f"Proveedor respondió HTTP {respuesta.status_code}.")
+        raise ErrorFuente("http", http=respuesta.status_code)
     return Descarga(
         respuesta.content,
         respuesta.status_code,
@@ -376,10 +405,14 @@ class Almacen:
                 recurso = self._recurso(contenido, estado, manifiesto)
                 _atomico(self._indice(clave), _json(manifiesto))
                 return recurso
-            except (RuntimeError, ValueError, TypeError, KeyError, OSError):
-                raise ErrorActualizacion(
+            except (RuntimeError, ValueError, TypeError, KeyError, OSError) as exc:
+                error = ErrorActualizacion(
                     "Error de actualización; la versión previa se conserva. Consulte local() explícitamente."
-                ) from None
+                )
+                if isinstance(exc, ErrorFuente):
+                    error.codigo = exc.codigo
+                    error.http = exc.http
+                raise error from None
 
     def snapshot(self, nombre: str, recursos: Iterable[Recurso]) -> Path:
         """Fija recursos exactos consumidos; rechaza claves sin versión y duplicados."""

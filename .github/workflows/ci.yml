@@ -1,11 +1,10 @@
-
 name: SIEI CI
 
 on:
   push:
-    branches: [main, "desarrollo/**"]
+    branches: [main, "desarrollo/**", "fix/**", "revision/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "revision/**"]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +12,14 @@ permissions:
 
 jobs:
   tests:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - windows-latest
+          - ubuntu-24.04
+
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
 
     steps:
@@ -40,4 +46,4 @@ jobs:
         run: python -m ruff format --check --no-cache .
 
       - name: Run tests
-        run: python -m unittest discover -v
+        run: python -B -m unittest discover -v

@@ -16,3 +16,9 @@ dist/
 
 # Caché de herramientas de desarrollo
 .ruff_cache/
+
+# Evidencia local y respuestas oficiales sin autorización de redistribución
+/output/
+
+# Libreta personal: permanece fuera del repositorio
+/libreta_apuntes.md
