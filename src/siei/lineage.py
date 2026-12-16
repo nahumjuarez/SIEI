@@ -257,6 +257,15 @@ def crear_relacion(
 def _validar_relacion(registro):
     if not isinstance(registro, dict) or set(registro) != _CAMPOS_RELACION:
         raise ValueError("Registro de relación inválido.")
+
+    cardinalidad = registro["cardinalidad"]
+    if (
+        not isinstance(cardinalidad, dict)
+        or set(cardinalidad) != {"origen", "destino"}
+        or any(type(valor) is not int for valor in cardinalidad.values())
+    ):
+        raise ValueError("Cardinalidad de relación inválida.")
+
     esperado = crear_relacion(
         **{
             k: registro[k]

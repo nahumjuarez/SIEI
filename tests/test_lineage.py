@@ -159,6 +159,25 @@ class RelationsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.construir([r])
 
+    def test_cardinalidad_rechaza_tipos_invalidos(self):
+        for campo in ("origen", "destino"):
+            for valor in (True, False, 1.0, "1", None, -1, 0, 2):
+                with self.subTest(campo=campo, valor=valor):
+                    relacion = self.relacion()
+                    relacion["cardinalidad"][campo] = valor
+                    with self.assertRaises(ValueError):
+                        self.construir([relacion])
+
+    def test_lector_rechaza_cardinalidad_invalida(self):
+        for campo in ("origen", "destino"):
+            for valor in (True, False, 1.0, "1", None, -1, 0, 2):
+                with self.subTest(campo=campo, valor=valor):
+                    documento = self.construir([self.relacion()])
+                    documento["relaciones"][0]["cardinalidad"][campo] = valor
+                    contenido = json.dumps(documento).encode("utf-8")
+                    with self.assertRaises(ValueError):
+                        lineage.leer_relaciones(contenido)
+
     def test_parametros_con_claves_no_textuales_no_se_reinterpretan(self):
         with self.assertRaises(ValueError):
             self.relacion(parametros={1: "no convertir en texto"})
