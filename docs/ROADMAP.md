@@ -1,6 +1,6 @@
 # Programa histórico de SIEI
 
-Estado de Ronda 04, implementación local para revisión. La versión declarada sigue siendo 0.2.0; el wheel B0 no representa automáticamente los cambios nuevos.
+Estado de Ronda 05, candidata local 0.3.0 para revisión. El wheel B0 0.2.0 permanece como referencia independiente.
 
 | ID | Estado | Criterio / límite |
 |---|---|---|
@@ -10,9 +10,9 @@ Estado de Ronda 04, implementación local para revisión. La versión declarada 
 | HIST-002 | Implementado; integración local | Una serie mensual, cobertura explícita, descriptor y caché/offline. Sin consultas nuevas. |
 | HIST-003 | Validado con originales archivados | 624 pares exactos; snapshot temporal y offline. No es nueva adquisición en línea. |
 | HIST-004 | Implementado; alcance acotado | Cuatro normalizadores y buscador existente; CP103: 421 IDs. No exhaustividad histórica. |
-| HIST-005 | Implementado y probado secuencialmente en Windows | Proveedores simulados, checkpoints y progreso. Recuperación final sin recibo requiere revisión. |
-| HIST-006 | Diseño preparado | [Relaciones y linaje](HIST-006.md); implementación pospuesta hasta revisar esquema de identidad. |
-| HIST-007 | Pendiente | Revisar interfaces, fallos residuales, cobertura defensiva/POSIX y entorno de herramientas; evaluar 0.3.0 y validar un artefacto nuevo antes de publicar. |
+| HIST-005 | Implementado y probado secuencialmente en Windows | Proveedores simulados, checkpoints y progreso. Intención persistente y marcador permiten reconciliar finalizaciones nuevas; legacy sin intención requiere revisión. |
+| HIST-006 | Implementado y probado | [Relaciones y linaje](HIST-006.md), revisión documental explícita; sin empalmes ni equivalencias inferidas. |
+| HIST-007 | Preparación de candidata local 0.3.0 | Integración Windows aprobada; construcción doble y validación no editable registradas en informe externo de Ronda 05 al concluir. Publicación y POSIX pendientes. |
 
 ## B0 y ramas
 
@@ -27,3 +27,7 @@ HIST-002 y HIST-004 se desarrollaron independientemente. HIST-003 valida HIST-00
 HIST-007 deberá fijar referencia limpia de integración, revisar la API y límites, comprobar el entorno de herramientas con pip-audit y corregir avisos aplicables mediante cambios autorizados, validar artefacto instalado y decidir versión candidata. La publicación requerirá autorización separada.
 
 La reinterpretación de descriptores INPC antiguos sigue siendo un trabajo independiente: no se han migrado índices, originales ni snapshots. La investigación de catálogos no certifica el universo histórico de las fuentes.
+
+## Cierre Ronda 05
+
+REC-001 e HIST-006 se integraron secuencialmente desde `70326aaa9a9bdf448a5cfe5febbe6eb3905b2d89`, en `integracion/ronda-05-consolidacion`. API-001 no acreditó defectos adicionales de IQY/catálogo. SEC-001 actualizó únicamente entornos nuevos a pip 26.3.1 y contrastó seis avisos únicos con PyPA/PyPI; no cambió dependencias runtime. QA Windows aprobó; WSL Ubuntu no operativo impidió acreditar POSIX. El informe externo conserva refs, comandos, métricas y hashes del artefacto, evitando una referencia circular del commit de construcción. No hay push, tags ni merge hacia main. El piloto real queda como propuesta separada sin ejecución.

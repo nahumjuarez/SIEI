@@ -41,7 +41,7 @@ Los snapshots y las referencias históricas se preservan. Una reinterpretación 
 
 ## Versionado y artefactos
 
-La versión declarada sigue siendo 0.2.0; el artefacto B0 fue validado en Ronda 03. La instalación editable puede seguir declarando una versión anterior hasta reinstalar; comprobar `importlib.metadata.version("siei")`, `siei.__file__` y el commit por separado. No reinstalar automáticamente.
+La versión candidata declarada es 0.3.0; el artefacto B0 0.2.0 fue validado en Ronda 03 y permanece intacto. La instalación editable puede seguir declarando una versión anterior hasta reinstalar; comprobar `importlib.metadata.version("siei")`, `siei.__file__` y el commit por separado. No reinstalar automáticamente.
 
 Construir desde un commit exacto y un árbol limpio, con backend disponible y autorizado. `pyproject.toml` exige setuptools>=77; si falta, detener esa fase e informar el requisito. No usar aislamiento que descargue herramientas automáticamente cuando las instalaciones no están autorizadas.
 

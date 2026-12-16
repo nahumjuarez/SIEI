@@ -5,7 +5,7 @@
 Biblioteca de Python para adquirir, validar, conservar y reutilizar información económica de fuentes oficiales. Centraliza el almacenamiento de datos y sus versiones sin sustituir la metodología ni el código de cada investigación.
 
 - Autor: Nahum Caleb Juarez Espinosa.
-- Versión candidata: 0.2.0 (experimental; sin publicar).
+- Versión candidata: 0.3.0 (experimental; sin publicar).
 - Licencia: [BSD-3-Clause](LICENSE).
 
 El desarrollo cuenta con asistencia de IA y está sujeto a revisión humana. Las validaciones técnicas no constituyen una certificación de validez científica.
@@ -373,3 +373,9 @@ Véanse [contratos y límites](docs/contratos-historicos.md),
 [diseño de relaciones](docs/HIST-006.md) y [estado del programa](docs/ROADMAP.md).
 Toda adquisición real o uso del almacén compartido requiere autorización propia;
 esta ronda utilizó únicamente respuestas existentes y almacenes temporales.
+
+## Candidata 0.3.0
+
+Añade finalización recuperable mediante intención persistente y marcador técnico explícito en el snapshot, junto con relaciones documentales y linaje técnico versionados. Véanse [contratos históricos](docs/contratos-historicos.md), [HIST-006](docs/HIST-006.md) y [cambios](CHANGELOG.md). Los recibos antiguos se leen; snapshots sin recibo ni intención acreditable conservan revisión manual.
+
+Validación local en Windows con Python 3.13.5. Linux/POSIX sigue pendiente: Ubuntu WSL fue detectado pero no pudo iniciarse. No se acredita durabilidad ante cortes eléctricos. Los entornos nuevos de Ronda 05 usan pip 26.3.1 auditado; los antiguos de Ronda 04 se conservaron y no deben confundirse con entornos corregidos. No hay nuevas adquisiciones, empalmes automáticos ni publicación de esta candidata.
