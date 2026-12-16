@@ -13,6 +13,7 @@ Estado de Ronda 07, candidata 0.3.0 para publicación. Validación de fuentes y 
 | HIST-005 | Implementado y probado secuencialmente en Windows | Proveedores simulados, checkpoints y progreso. Intención persistente y marcador permiten reconciliar finalizaciones nuevas; legacy sin intención requiere revisión. |
 | HIST-006 | Implementado y probado | [Relaciones y linaje](HIST-006.md), revisión documental explícita; sin empalmes ni equivalencias inferidas. |
 | HIST-007 | Cierre técnico aprobado; artefacto pendiente | Validación completa de fuentes en Windows y CI en Windows y Ubuntu 24.04. Construcción reproducible, validación no editable y publicación pendientes. |
+
 ## B0 y ramas
 
 B0 aprobado: `860e58955eb92698f77feff718dda198ddd38f07`. Su wheel 0.2.0 fue validado en Ronda 03; las ramas B0 y main permanecen intactas.
