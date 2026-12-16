@@ -31,3 +31,18 @@ La reinterpretación de descriptores INPC antiguos sigue siendo un trabajo indep
 ## Cierre Ronda 05
 
 REC-001 e HIST-006 se integraron secuencialmente desde `70326aaa9a9bdf448a5cfe5febbe6eb3905b2d89`, en `integracion/ronda-05-consolidacion`. API-001 no acreditó defectos adicionales de IQY/catálogo. SEC-001 actualizó únicamente entornos nuevos a pip 26.3.1 y contrastó seis avisos únicos con PyPA/PyPI; no cambió dependencias runtime. QA Windows aprobó; WSL Ubuntu no operativo impidió acreditar POSIX. El informe externo conserva refs, comandos, métricas y hashes del artefacto, evitando una referencia circular del commit de construcción. No hay push, tags ni merge hacia main. El piloto real queda como propuesta separada sin ejecución.
+
+## Cierre técnico de Ronda 07
+
+- REV-001-01 corregido mediante validación estricta de cardinalidades y pruebas de regresión.
+- CI aprobada en Windows y Ubuntu 24.04 con Python 3.13.5.
+- Regresión completa de fuentes: 268 pruebas, cero fallos, cero errores y cero omisiones.
+- Cobertura con ramas: 88.11761139739315 %.
+- Almacén compartido: 961 archivos preservados, con huella idéntica antes y después de las pruebas.
+- Sin adquisiciones estadísticas nuevas.
+- Referencia técnica validada: fafdf84a3b8c1169372d4744fa439f4ff167132d.
+- Evidencia CI: https://github.com/nahumjuarez/SIEI/actions/runs/49702915600
+
+Pendientes: construcción reproducible del artefacto definitivo, regresión no editable, reproducción independiente del piloto R06, revisión del pull request e integración autorizada en main.
+
+La publicación requiere autorización expresa.

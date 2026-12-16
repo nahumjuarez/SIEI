@@ -12,7 +12,7 @@ El desarrollo cuenta con asistencia de IA y está sujeto a revisión humana. Las
 
 ## Instalación y calidad
 
-El paquete requiere Python 3.13 o superior. Las pruebas documentadas se realizaron con Python 3.13.5 en Windows.
+El paquete requiere Python 3.13 o superior. Las pruebas documentadas se realizaron con Python 3.13.5 en Windows y Ubuntu 24.04.
 
 Desde la raíz del repositorio, para una instalación nueva en Windows (PowerShell):
 
@@ -110,7 +110,7 @@ almacen/
 
 El contenido se valida antes de publicar el índice vigente. Temporales, fsync y reemplazo en el mismo directorio protegen la operación probada. Un fallo puede dejar un objeto o historial no vigente, pero no debe sustituir el índice anterior. No se intenta adivinar una recuperación a partir del archivo más reciente.
 
-El bloqueo usa el sistema operativo y se libera al terminar el proceso; `writer.lock` permanece y no debe borrarse para desbloquear una operación activa. Un archivo residual vacío no impide continuar. No mezcle escritores de versiones antiguas y nuevas. Se ha probado Windows; la rama POSIX y las unidades de red requieren validación adicional.
+El bloqueo usa el sistema operativo y se libera al terminar el proceso; `writer.lock` permanece y no debe borrarse para desbloquear una operación activa. Un archivo residual vacío no impide continuar. No mezcle escritores de versiones antiguas y nuevas. Los mecanismos de bloqueo y recuperación se han probado en Windows y Ubuntu 24.04 sobre los sistemas de archivos de los entornos examinados. Las unidades de red y la durabilidad ante cortes eléctricos requieren validación adicional.
 
 ```python
 diagnostico = almacen.auditar_objetos()
@@ -378,4 +378,4 @@ esta ronda utilizó únicamente respuestas existentes y almacenes temporales.
 
 Añade finalización recuperable mediante intención persistente y marcador técnico explícito en el snapshot, junto con relaciones documentales y linaje técnico versionados. Véanse [contratos históricos](docs/contratos-historicos.md), [HIST-006](docs/HIST-006.md) y [cambios](CHANGELOG.md). Los recibos antiguos se leen; snapshots sin recibo ni intención acreditable conservan revisión manual.
 
-Validación local en Windows con Python 3.13.5. Linux/POSIX sigue pendiente: Ubuntu WSL fue detectado pero no pudo iniciarse. No se acredita durabilidad ante cortes eléctricos. Los entornos nuevos de Ronda 05 usan pip 26.3.1 auditado; los antiguos de Ronda 04 se conservaron y no deben confundirse con entornos corregidos. No hay nuevas adquisiciones, empalmes automáticos ni publicación de esta candidata.
+Validación local completa en Windows con Python 3.13.5: 268 pruebas aprobadas sin omisiones y cobertura con ramas del 88.1176 %. La integración continua acredita Windows y Ubuntu 24.04, con 261 pruebas aprobadas y siete pruebas archivadas omitidas en cada plataforma. No se acredita compatibilidad con macOS, unidades de red ni durabilidad ante cortes eléctricos. La construcción y validación del artefacto definitivo requieren evidencia independiente. No se han realizado adquisiciones estadísticas nuevas durante la Ronda 07 ni empalmes automáticos.
